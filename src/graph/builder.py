@@ -3,6 +3,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import tools_condition
 
 from .main_nodes import (
+    coordinator,
     planner,
     execute_tools_node,
 )
@@ -25,12 +26,12 @@ def _build_execution_driven_nl2sql_graph():
     """
     builder = StateGraph(NL2SQLState)
 
-    # 节点：planner + ToolNode + 两个子图
+    builder.add_node("coordinator", coordinator)
     builder.add_node("planner", planner)
     builder.add_node("tools", execute_tools_node)
 
-    # 入口
-    builder.add_edge(START, "planner")
+    builder.add_edge(START, "coordinator")
+    builder.add_edge("coordinator", "planner")
     builder.add_conditional_edges(
         "planner",
         tools_condition,

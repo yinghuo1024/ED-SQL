@@ -65,6 +65,15 @@ def _write_stream_content(content: str, role: str = "assistant"):
         except Exception as e:
             logger.warning("write stream failed: %s", e)
 
+async def coordinator(
+    state: NL2SQLState,
+    config: RunnableConfig
+) -> Dict[str, Any]:
+    """
+    Coordinator 节点：澄清用户问题，并生成初始 schema 和 sql
+    """
+    return {"messages": []}
+
 async def planner(
     state: NL2SQLState, 
     config: RunnableConfig
@@ -199,7 +208,8 @@ async def execute_tools_node(
                 schema_candidates = result.get("schema_candidates", [])
                 M_schema_str = result.get("M_schema_str", "")
                 schema_update_message = result.get("schema_update_message", "")
-                updated_usage = result.get("usage", {})
+                # 与当前 state 合并 usage，避免覆盖 planner 等已累计的用量
+                updated_usage = update_usage_in_state(state, result.get("usage", {}))
                 
                 logger.info("schema_linker done candidates=%d M_len=%d", len(schema_candidates), len(M_schema_str or ""))
                 
@@ -221,11 +231,12 @@ async def execute_tools_node(
                 
                 result = await sql_generator_graph.ainvoke(sub_state, config)
                 
-                # 提取子图结果
+                # 提取子图结果；usage 与当前 state（含已更新的 state_updates）合并，避免覆盖前面步骤的用量
                 generated_sql = result.get("generated_sql", [])
                 sql_execution_result = result.get("sql_execution_result", [])
                 sql_validation_result = result.get("sql_validation_result", [])
-                updated_usage = result.get("usage", {})
+                current_state = {**state, **state_updates}
+                updated_usage = update_usage_in_state(current_state, result.get("usage", {}))
 
                 state_updates["generated_sql"] = generated_sql
                 state_updates["sql_execution_result"] = sql_execution_result

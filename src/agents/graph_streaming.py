@@ -93,13 +93,7 @@ class GraphStreaming:
             content = json.dumps(content, ensure_ascii=False)
 
         event_stream_message = {
-            "thread_id": thread_id,
-            "id": message_chunk.id,
             "role": "assistant",
-            "checkpoint_ns": message_metadata.get("checkpoint_ns", ""),
-            "langgraph_node": message_metadata.get("langgraph_node", ""),
-            "langgraph_path": message_metadata.get("langgraph_path", ""),
-            "langgraph_step": message_metadata.get("langgraph_step", ""),
             "content": content,
         }
 
