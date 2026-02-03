@@ -72,7 +72,10 @@ class NL2SQLState(MessagesState):
     """
         NL2SQL 工作流状态定义
     """
-    query: str  # 用户问题
+    # 用户问题
+    query: str  
+    enable_clarification: bool = Field(default=False, description="是否启用澄清")
+    clarified_query: str  # 澄清后的用户问题
 
     # 模式链接相关
     retrieve_query: List[str]  # 模式链接检索问题列表

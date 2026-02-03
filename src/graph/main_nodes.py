@@ -72,6 +72,17 @@ async def coordinator(
     """
     Coordinator 节点：澄清用户问题，并生成初始 schema 和 sql
     """
+    enable_clarification = state.get("enable_clarification", False)
+    
+    # 1. 澄清用户问题
+    if enable_clarification:
+        pass
+
+    # 2. 构建初始 schema
+    
+
+    # 3. 生成初始 sql, 并得到验证结果、执行结果
+
     return {"messages": []}
 
 async def planner(
@@ -295,3 +306,22 @@ async def execute_tools_node(
         "tool_call_stats": tool_call_stats,
         **state_updates,
     }
+
+async def answer(
+    state: NL2SQLState,
+    config: RunnableConfig
+) -> Dict[str, Any]:
+    """
+    Answer 节点：根据当前 sql 执行结果生成回答。
+    """
+    sql_execution_result = state.get("sql_execution_result", [])
+    if not sql_execution_result:
+        logger.warning("answer: no sql_execution_result")
+        return {"messages": []}
+    
+    last_result = sql_execution_result[-1]
+    if not last_result.success:
+        logger.warning("answer: sql_execution_result failed")
+        return {"messages": []}
+    
+    return {"messages": []}
