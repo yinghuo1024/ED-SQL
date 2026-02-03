@@ -1,0 +1,92 @@
+import { createRouter, createWebHistory } from 'vue-router'
+import MainLayout from '@/layout/MainLayout.vue'
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes: [
+    {
+      path: '/',
+      redirect: '/home',
+    },
+    {
+      path: '/home',
+      component: MainLayout,
+      children: [
+        {
+          path: '',
+          name: 'Home',
+          component: () => import('@/views/Home/index.vue'),
+        },
+      ],
+    },
+    {
+      path: '/chat',
+      component: MainLayout,
+      children: [
+        {
+          path: '',
+          name: 'Chat',
+          component: () => import('@/views/Chat/index.vue'),
+        },
+      ],
+    },
+    {
+      path: '/search',
+      component: MainLayout,
+      children: [
+        {
+          path: '',
+          name: 'Search',
+          component: () => import('@/views/Search/index.vue'),
+        },
+      ],
+    },
+    {
+      path: '/datasource',
+      component: MainLayout,
+      children: [
+        {
+          path: '',
+          name: 'DataSource',
+          component: () => import('@/views/DataSource/index.vue'),
+        },
+      ],
+    },
+    {
+      path: '/knowledge',
+      component: MainLayout,
+      redirect: '/knowledge/terms',
+      children: [
+        {
+          path: 'terms',
+          name: 'KnowledgeTerms',
+          component: () => import('@/views/Knowledge/Terms.vue'),
+        },
+        {
+          path: 'synonyms',
+          name: 'KnowledgeSynonyms',
+          component: () => import('@/views/Knowledge/Synonyms.vue'),
+        },
+        {
+          path: 'business',
+          name: 'KnowledgeBusiness',
+          component: () => import('@/views/Knowledge/Business.vue'),
+        },
+      ],
+    },
+    {
+      path: '/settings',
+      component: MainLayout,
+      children: [
+        {
+          path: '',
+          name: 'Settings',
+          component: () => import('@/views/Settings/index.vue'),
+        },
+      ],
+    },
+  ],
+})
+
+export default router
+

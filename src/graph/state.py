@@ -1,0 +1,104 @@
+"""
+    NL2SQL Graph State
+"""
+from typing import Optional, List, Dict, Any
+from pydantic import BaseModel, Field
+
+from langgraph.graph import MessagesState
+
+from src.core.enums import TokenRole
+
+class Usage(BaseModel):
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+
+class Token(BaseModel):
+    text: str = Field(description="分词文本")
+    role: TokenRole = Field(description="分词角色")
+    weight: float = Field(description="分词权重")
+
+class Tokens(BaseModel):
+    """
+    分词列表
+    """
+    tokens: List[Token] = Field(description="分词列表")
+
+class ValidationResult(BaseModel):
+    """
+    验证结果
+    """
+    is_sql_valid: bool = Field(description="SQL查询是否有效且可以安全执行")
+    issues: List[str] = Field(default_factory=list, description="SQL查询已识别问题列表")
+    suggested_fix: str = Field(default="", description="如果发现问题，建议修复 SQL 查询")
+
+
+class ExecutionResult(BaseModel):
+    """
+    sql执行结果
+    """
+    success: bool
+    data: Optional[List[Dict[str, Any]]] = None  # 执行结果
+    error: Optional[str] = None
+
+
+class ValueVerificationResult(BaseModel):
+    """
+    列值验证结果
+    """
+    table_name: str = Field(description="表名")
+    column_name: str = Field(description="列名")
+    search_values: List[str] = Field(description="待验证的值列表")
+    found_values: List[str] = Field(default_factory=list, description="在列中找到的值")
+    missing_values: List[str] = Field(default_factory=list, description="在列中未找到的值")
+    similar_values: Dict[str, List[str]] = Field(
+        default_factory=dict, 
+        description="未找到的值的相似值映射，如 {'北京': ['北京市', '北京区']}"
+    )
+    sample_values: List[str] = Field(default_factory=list, description="该列的样本值（用于参考）")
+
+
+class NL2SQLResult(BaseModel):
+    """
+        nl2sql结果
+    """
+    success: bool = Field(description="nl2sql是否成功")
+    sql: Optional[str] = Field(default=None, description="nl2sql生成的SQL")
+    execution_result: Optional[ExecutionResult] = Field(default=None, description="nl2sql执行结果")
+    error: Optional[str] = Field(default=None, description="nl2sql错误信息")
+
+
+class NL2SQLState(MessagesState):
+    """
+        NL2SQL 工作流状态定义
+    """
+    query: str  # 用户问题
+
+    # 模式链接相关
+    retrieve_query: List[str]  # 模式链接检索问题列表
+    tokens: List[List[Token]]  # 问题的分词结果
+    pruned_tokens: List[List[Token]]  # 修剪后的分词结果
+    schema_candidates: List[Dict[str, Any]]  # 模式链接候选
+    M_schema_str: str  # 构建提示词
+    schema_update_message: str  # 模式链接更新消息
+
+    # SQL 相关
+    revision_plan: List[str]  # 修订计划
+    generated_sql: Optional[List[str]]  # 生成的 SQL
+    sql_validation_result: Optional[List[ValidationResult]]  # sql 验证结果
+    sql_execution_result: Optional[List[ExecutionResult]]  # sql 执行结果
+
+    # 列值验证
+    value_verification_results: Optional[List["ValueVerificationResult"]]  # 列值验证结果列表
+    pending_value_verifications: Optional[List[Dict[str, Any]]]  # 待验证的列值请求
+
+    # 流程控制
+    retry_count: Optional[int]  # 重试计数器
+    success: Optional[bool]  # 流程是否成功完成
+    error: Optional[str]  # 错误信息
+    
+    # 工具调用统计
+    tool_call_stats: Optional[Dict[str, int]]  # 各工具调用次数统计，如 {"schema_linker_tool": 2, "sql_generator_tool": 3}
+
+    usage: Usage = Field(default_factory=Usage)
+

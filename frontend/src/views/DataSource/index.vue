@@ -1,0 +1,1531 @@
+<template>
+  <div class="datasource-container page-content-width">
+    <!-- 面包屑 + 工具栏 -->
+    <div class="toolbar mb-4">
+      <div class="flex items-center justify-between flex-wrap gap-2">
+        <div class="flex items-center gap-2 flex-1 min-w-0">
+          <span class="text-lg font-semibold text-gray-800">数据源管理</span>
+          <el-divider direction="vertical" />
+          <el-breadcrumb separator="/">
+            <el-breadcrumb-item v-if="currentLevel === 'datasource'">数据源</el-breadcrumb-item>
+            <template v-else>
+              <el-breadcrumb-item>
+                <a href="javascript:;" @click="goBackTo('datasource')">数据源</a>
+              </el-breadcrumb-item>
+              <el-breadcrumb-item v-if="currentLevel === 'table'">{{ currentDataSource?.name }}</el-breadcrumb-item>
+              <template v-else-if="currentLevel === 'column'">
+                <el-breadcrumb-item>
+                  <a href="javascript:;" @click="goBackTo('table')">{{ currentDataSource?.name }}</a>
+                </el-breadcrumb-item>
+                <el-breadcrumb-item>{{ currentTable?.name_cn || currentTable?.name }}</el-breadcrumb-item>
+              </template>
+              <template v-else-if="currentLevel === 'value'">
+                <el-breadcrumb-item>
+                  <a href="javascript:;" @click="goBackTo('table')">{{ currentDataSource?.name }}</a>
+                </el-breadcrumb-item>
+                <el-breadcrumb-item>
+                  <a href="javascript:;" @click="goBackTo('column')">{{ currentTable?.name_cn || currentTable?.name }}</a>
+                </el-breadcrumb-item>
+                <el-breadcrumb-item>{{ currentColumn?.name_cn || currentColumn?.name }}</el-breadcrumb-item>
+              </template>
+            </template>
+          </el-breadcrumb>
+        </div>
+        <div class="flex items-center gap-2 flex-shrink-0">
+          <template v-if="currentLevel === 'datasource'">
+            <el-button :icon="Refresh" @click="loadDataSources" :loading="loading">刷新</el-button>
+            <el-button type="primary" :icon="Plus" @click="handleCreate">新建数据源</el-button>
+          </template>
+          <template v-else>
+            <el-button :icon="ArrowLeft" @click="goBack">{{ backButtonText }}</el-button>
+            <template v-if="currentLevel === 'table'">
+              <el-button type="primary" :icon="Plus" @click="handleCreateTable">新建表</el-button>
+            </template>
+            <template v-else-if="currentLevel === 'column'">
+              <el-button type="primary" :icon="Plus" @click="handleCreateColumnFromTab">新建列</el-button>
+            </template>
+            <template v-else-if="currentLevel === 'value'">
+              <el-button type="primary" :icon="Plus" @click="handleCreateSampleFromTab">新建样本值</el-button>
+            </template>
+          </template>
+        </div>
+      </div>
+    </div>
+
+    <!-- 层级内容区 -->
+    <div class="main-content">
+      <!-- 第一层：数据源列表（默认） -->
+      <div v-if="currentLevel === 'datasource'" class="content-panel">
+        <div class="data-source-list full-width" v-loading="loading">
+          <div v-if="dataSources.length === 0" class="empty-state">
+            <el-empty description="暂无数据源" />
+          </div>
+          <div
+            v-for="ds in dataSources"
+            :key="ds.id"
+            class="data-source-card clickable"
+            @click="enterTableList(ds)"
+          >
+            <div class="card-header">
+              <div class="flex items-center gap-2">
+                <el-tag :type="ds.type === 'mysql' ? 'success' : 'info'" size="small">
+                  {{ ds.type.toUpperCase() }}
+                </el-tag>
+                <span class="font-semibold">{{ ds.name }}</span>
+              </div>
+              <div class="card-actions" @click.stop>
+                <el-dropdown @command="(cmd) => handleDataSourceAction(cmd, ds)" trigger="click">
+                  <el-button type="text" :icon="MoreFilled" size="small" />
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item :command="'test'" :icon="Connection">测试连接</el-dropdown-item>
+                      <el-dropdown-item :command="'edit'" :icon="Edit">编辑</el-dropdown-item>
+                      <el-dropdown-item :command="'delete'" :icon="Delete" divided>删除</el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="info-item">
+                <span class="label">主机:</span>
+                <span class="value">{{ ds.host }}:{{ ds.port }}</span>
+              </div>
+              <div class="info-item">
+                <span class="label">数据库:</span>
+                <span class="value">{{ ds.database_name }}</span>
+              </div>
+              <div class="info-item">
+                <span class="label">状态:</span>
+                <el-tag
+                  :type="ds.status === 'active' ? 'success' : 'danger'"
+                  size="small"
+                  effect="plain"
+                >
+                  {{ ds.status === 'active' ? '启用' : '禁用' }}
+                </el-tag>
+                <el-tag
+                  :type="
+                    ds.test_status === 'success'
+                      ? 'success'
+                      : ds.test_status === 'failed'
+                      ? 'danger'
+                      : 'info'
+                  "
+                  size="small"
+                  effect="plain"
+                  class="ml-2"
+                >
+                  {{
+                    ds.test_status === 'success'
+                      ? '连接成功'
+                      : ds.test_status === 'failed'
+                      ? '连接失败'
+                      : '未测试'
+                  }}
+                </el-tag>
+              </div>
+              <div v-if="ds.description" class="info-item">
+                <span class="label">描述:</span>
+                <span class="value text-gray-600">{{ ds.description }}</span>
+              </div>
+            </div>
+            <div class="card-footer" @click.stop>
+              <el-button
+                size="small"
+                :icon="Refresh"
+                :loading="syncingIds.has(ds.id)"
+                class="footer-btn footer-btn-sync"
+                @click="handleSync(ds)"
+              >
+                同步
+              </el-button>
+              <el-button
+                size="small"
+                :icon="Rank"
+                :loading="vectorizingIds.has(ds.id)"
+                class="footer-btn footer-btn-vectorize"
+                @click="handleVectorize(ds)"
+              >
+                向量化
+              </el-button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 第二层：表列表 -->
+      <div v-else-if="currentLevel === 'table'" class="content-panel">
+        <div class="tab-content" v-loading="tablesLoading">
+          <div v-if="tablesForTab.length === 0" class="empty-state">
+            <el-empty description="暂无表，可点击新建表" />
+          </div>
+          <el-table
+            v-else
+            :data="tablesForTab"
+            stripe
+            highlight-current-row
+            style="width: 100%"
+            @row-click="enterColumnList"
+          >
+            <el-table-column prop="name" label="表名" width="200" />
+            <el-table-column prop="name_cn" label="中文名" width="150" />
+            <el-table-column prop="table_schema" label="Schema" width="120" />
+            <el-table-column prop="comment" label="注释" show-overflow-tooltip />
+            <el-table-column prop="row_count" label="行数" width="100">
+              <template #default="{ row }">
+                <span v-if="row.row_count">{{ row.row_count.toLocaleString() }}</span>
+                <span v-else class="text-gray-400">-</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="180" fixed="right">
+              <template #default="{ row }">
+                <el-button size="small" :icon="Edit" @click.stop="handleEditTable(row)">编辑</el-button>
+                <el-button
+                  size="small"
+                  type="danger"
+                  :icon="Delete"
+                  @click.stop="handleDeleteTable(row.id)"
+                >
+                  删除
+                </el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </div>
+      </div>
+
+      <!-- 第三层：列列表 -->
+      <div v-else-if="currentLevel === 'column'" class="content-panel">
+        <div class="tab-content" v-loading="columnsLoading">
+          <div v-if="columnsForTab.length === 0" class="empty-state">
+            <el-empty description="暂无列，可点击新建列" />
+          </div>
+          <el-table
+            v-else
+            :data="columnsForTab"
+            stripe
+            highlight-current-row
+            style="width: 100%"
+            @row-click="(row) => enterValueList(row)"
+          >
+            <el-table-column prop="name" label="列名" width="150" />
+            <el-table-column prop="name_cn" label="中文名" width="120" />
+            <el-table-column prop="data_type" label="数据类型" width="120" />
+            <el-table-column prop="is_nullable" label="可空" width="80">
+              <template #default="{ row }">
+                <el-tag :type="row.is_nullable ? 'info' : 'success'" size="small">
+                  {{ row.is_nullable ? '是' : '否' }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column prop="is_primary_key" label="主键" width="80">
+              <template #default="{ row }">
+                <el-tag v-if="row.is_primary_key" type="warning" size="small">是</el-tag>
+                <span v-else>-</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="is_foreign_key" label="外键" width="80">
+              <template #default="{ row }">
+                <el-tag v-if="row.is_foreign_key" type="info" size="small">是</el-tag>
+                <span v-else>-</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="comment" label="注释" show-overflow-tooltip />
+            <el-table-column label="操作" width="280" fixed="right">
+              <template #default="{ row }">
+                <el-button
+                  size="small"
+                  type="primary"
+                  :icon="Setting"
+                  @click.stop="enterValueList(row)"
+                >
+                  样本值
+                </el-button>
+                <el-button size="small" :icon="Edit" @click.stop="handleEditColumn(row)">编辑</el-button>
+                <el-button
+                  size="small"
+                  type="danger"
+                  :icon="Delete"
+                  @click.stop="handleDeleteColumn(row.id)"
+                >
+                  删除
+                </el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </div>
+      </div>
+
+      <!-- 第四层：值列表（样本值） -->
+      <div v-else-if="currentLevel === 'value'" class="content-panel">
+        <div class="tab-content" v-loading="samplesLoading">
+          <div v-if="samples.length === 0" class="empty-state">
+            <el-empty description="暂无样本值，可点击新建样本值" />
+          </div>
+          <el-table v-else :data="samples" stripe style="width: 100%">
+            <el-table-column prop="sample_type" label="类型" width="120">
+              <template #default="{ row }">
+                <el-tag
+                  :type="
+                    row.sample_type === 'enum'
+                      ? 'success'
+                      : row.sample_type === 'random'
+                      ? 'info'
+                      : 'warning'
+                  "
+                >
+                  {{
+                    row.sample_type === 'enum'
+                      ? '枚举样本'
+                      : row.sample_type === 'random'
+                      ? '随机样本'
+                      : row.sample_type
+                  }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="样本数据" min-width="200">
+              <template #default="{ row }">
+                <el-input
+                  v-model="row.sample_data_display"
+                  type="textarea"
+                  :rows="2"
+                  readonly
+                  @click="handleViewSampleData(row)"
+                />
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="180" fixed="right">
+              <template #default="{ row }">
+                <el-button size="small" :icon="Edit" @click="handleEditSample(row)">编辑</el-button>
+                <el-button
+                  size="small"
+                  type="danger"
+                  :icon="Delete"
+                  @click="handleDeleteSample(row.id)"
+                >
+                  删除
+                </el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </div>
+      </div>
+    </div>
+
+    <!-- 创建/编辑数据源对话框 -->
+    <el-dialog
+      v-model="dialogVisible"
+      :title="editingDataSource ? '编辑数据源' : '新建数据源'"
+      width="600px"
+      :close-on-click-modal="false"
+    >
+      <el-form :model="formData" label-width="100px" :rules="formRules" ref="formRef">
+        <el-form-item label="名称" prop="name">
+          <el-input v-model="formData.name" placeholder="请输入数据源名称" />
+        </el-form-item>
+        <el-form-item label="类型" prop="type">
+          <el-select v-model="formData.type" placeholder="请选择数据库类型" style="width: 100%">
+            <el-option label="MySQL" value="mysql" />
+            <el-option label="PostgreSQL" value="postgresql" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="主机" prop="host">
+          <el-input v-model="formData.host" placeholder="请输入主机地址" />
+        </el-form-item>
+        <el-form-item label="端口" prop="port">
+          <el-input-number v-model="formData.port" :min="1" :max="65535" style="width: 100%" />
+        </el-form-item>
+        <el-form-item label="数据库" prop="database_name">
+          <el-input v-model="formData.database_name" placeholder="请输入数据库名称" />
+        </el-form-item>
+        <el-form-item label="用户名" prop="username">
+          <el-input v-model="formData.username" placeholder="请输入用户名" />
+        </el-form-item>
+        <el-form-item label="密码" prop="password" :rules="editingDataSource ? [] : [{ required: true, message: '请输入密码', trigger: 'blur' }]">
+          <el-input
+            v-model="formData.password"
+            type="password"
+            placeholder="请输入密码"
+            show-password
+          />
+        </el-form-item>
+        <el-form-item label="状态" prop="status">
+          <el-select v-model="formData.status" placeholder="请选择状态" style="width: 100%">
+            <el-option label="启用" value="active" />
+            <el-option label="禁用" value="inactive" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="描述">
+          <el-input
+            v-model="formData.description"
+            type="textarea"
+            :rows="3"
+            placeholder="请输入描述信息"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="handleSubmit" :loading="submitting">确定</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 表创建/编辑对话框 -->
+    <el-dialog
+      v-model="tableDialogVisible"
+      :title="editingTable ? '编辑表' : '新建表'"
+      width="600px"
+    >
+      <el-form :model="tableFormData" label-width="100px" ref="tableFormRef">
+        <el-form-item label="表名" required>
+          <el-input v-model="tableFormData.name" placeholder="请输入表名" />
+        </el-form-item>
+        <el-form-item label="中文名">
+          <el-input v-model="tableFormData.name_cn" placeholder="请输入表中文名" />
+        </el-form-item>
+        <el-form-item label="Schema">
+          <el-input v-model="tableFormData.table_schema" placeholder="请输入Schema" />
+        </el-form-item>
+        <el-form-item label="注释">
+          <el-input
+            v-model="tableFormData.comment"
+            type="textarea"
+            :rows="3"
+            placeholder="请输入表注释"
+          />
+        </el-form-item>
+        <el-form-item label="行数">
+          <el-input-number v-model="tableFormData.row_count" :min="0" style="width: 100%" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="tableDialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="handleSubmitTable" :loading="tableSubmitting">
+          确定
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 列创建/编辑对话框 -->
+    <el-dialog
+      v-model="columnDialogVisible"
+      :title="editingColumn ? '编辑列' : '新建列'"
+      width="600px"
+    >
+      <el-form :model="columnFormData" label-width="100px" ref="columnFormRef">
+        <el-form-item label="列名" required>
+          <el-input v-model="columnFormData.name" placeholder="请输入列名" />
+        </el-form-item>
+        <el-form-item label="中文名">
+          <el-input v-model="columnFormData.name_cn" placeholder="请输入列中文名" />
+        </el-form-item>
+        <el-form-item label="数据类型" required>
+          <el-input v-model="columnFormData.data_type" placeholder="请输入数据类型" />
+        </el-form-item>
+        <el-form-item label="可空">
+          <el-switch v-model="columnFormData.is_nullable" />
+        </el-form-item>
+        <el-form-item label="主键">
+          <el-switch v-model="columnFormData.is_primary_key" />
+        </el-form-item>
+        <el-form-item label="外键">
+          <el-switch v-model="columnFormData.is_foreign_key" />
+        </el-form-item>
+        <el-form-item label="默认值">
+          <el-input v-model="columnFormData.default_value" placeholder="请输入默认值" />
+        </el-form-item>
+        <el-form-item label="注释">
+          <el-input
+            v-model="columnFormData.comment"
+            type="textarea"
+            :rows="3"
+            placeholder="请输入列注释"
+          />
+        </el-form-item>
+        <el-form-item label="位置">
+          <el-input-number v-model="columnFormData.position" :min="0" style="width: 100%" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="columnDialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="handleSubmitColumn" :loading="columnSubmitting">
+          确定
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 样本值管理对话框 -->
+    <el-dialog
+      v-model="sampleDialogVisible"
+      :title="`管理样本值 - ${selectedColumn?.name || ''}`"
+      width="800px"
+    >
+      <div class="sample-management">
+        <div class="mb-4">
+          <el-button size="small" type="primary" :icon="Plus" @click="handleCreateSample">
+            新建样本值
+          </el-button>
+        </div>
+        <el-table :data="samples" v-loading="samplesLoading" stripe>
+          <el-table-column prop="sample_type" label="类型" width="120">
+            <template #default="{ row }">
+              <el-tag :type="row.sample_type === 'enum' ? 'success' : row.sample_type === 'random' ? 'info' : 'warning'">
+                {{
+                  row.sample_type === 'enum'
+                    ? '枚举样本'
+                    : row.sample_type === 'random'
+                    ? '随机样本'
+                    : row.sample_type
+                }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="样本数据" min-width="200">
+            <template #default="{ row }">
+              <el-input
+                v-model="row.sample_data_display"
+                type="textarea"
+                :rows="2"
+                readonly
+                @click="handleViewSampleData(row)"
+              />
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="180" fixed="right">
+            <template #default="{ row }">
+              <el-button size="small" :icon="Edit" @click="handleEditSample(row)">编辑</el-button>
+              <el-button
+                size="small"
+                type="danger"
+                :icon="Delete"
+                @click="handleDeleteSample(row.id)"
+              >
+                删除
+              </el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
+    </el-dialog>
+
+    <!-- 样本值创建/编辑对话框 -->
+    <el-dialog
+      v-model="sampleFormDialogVisible"
+      :title="editingSample ? '编辑样本值' : '新建样本值'"
+      width="700px"
+    >
+      <el-form :model="sampleFormData" label-width="120px" ref="sampleFormRef">
+        <el-form-item label="样本类型" required>
+          <el-select v-model="sampleFormData.sample_type" placeholder="请选择样本类型" style="width: 100%">
+            <el-option label="枚举样本" value="enum" />
+            <el-option label="随机样本" value="random" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="样本数据" required>
+          <el-input
+            v-model="sampleFormData.sample_data_text"
+            type="textarea"
+            :rows="8"
+            placeholder="请输入样本数据（字符串）"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="sampleFormDialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="handleSubmitSample" :loading="sampleSubmitting">
+          确定
+        </el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, computed, onMounted, watch } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import {
+  Plus,
+  Edit,
+  Delete,
+  Connection,
+  Setting,
+  Refresh,
+  MoreFilled,
+  ArrowLeft,
+  Rank,
+} from '@element-plus/icons-vue'
+import {
+  getDataSources,
+  createDataSource,
+  updateDataSource,
+  deleteDataSource,
+  testDataSource,
+  type DataSource,
+  type DataSourceCreate,
+} from '@/api/datasource'
+import {
+  getTables,
+  createTable,
+  updateTable,
+  deleteTable,
+  getColumns,
+  createColumn,
+  updateColumn,
+  deleteColumn,
+  getSamples,
+  createSample,
+  updateSample,
+  deleteSample,
+  syncDataSource,
+  vectorizeDataSource,
+  type Table,
+  type TableCreate,
+  type Column,
+  type ColumnCreate,
+  type Sample,
+  type SampleCreate,
+  type SampleUpdate,
+} from '@/api/schema'
+
+// ==================== 数据源管理 ====================
+const dataSources = ref<DataSource[]>([])
+const loading = ref(false)
+const selectedDataSource = ref<DataSource | null>(null)
+const testingIds = ref(new Set<number>())
+const syncingIds = ref(new Set<number>())
+const vectorizingIds = ref(new Set<number>())
+
+// 表单相关
+const dialogVisible = ref(false)
+const submitting = ref(false)
+const editingDataSource = ref<DataSource | null>(null)
+const formRef = ref()
+const formData = ref<DataSourceCreate & { status?: string }>({
+  name: '',
+  type: 'mysql',
+  host: '',
+  port: 3306,
+  database_name: '',
+  username: '',
+  password: '',
+  status: 'active',
+  description: '',
+})
+
+const formRules = {
+  name: [{ required: true, message: '请输入数据源名称', trigger: 'blur' }],
+  type: [{ required: true, message: '请选择数据库类型', trigger: 'change' }],
+  host: [{ required: true, message: '请输入主机地址', trigger: 'blur' }],
+  port: [{ required: true, message: '请输入端口', trigger: 'blur' }],
+  database_name: [{ required: true, message: '请输入数据库名称', trigger: 'blur' }],
+  username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
+}
+
+// 加载数据源列表
+const loadDataSources = async () => {
+  loading.value = true
+  try {
+    dataSources.value = await getDataSources()
+  } catch (error: any) {
+    ElMessage.error(error.message || '加载数据源列表失败')
+  } finally {
+    loading.value = false
+  }
+}
+
+// 进入表列表（点击数据源卡片）
+const enterTableList = async (ds: DataSource) => {
+  currentDataSource.value = ds
+  currentTable.value = null
+  currentColumn.value = null
+  currentLevel.value = 'table'
+  await loadTablesForTableTab(ds.id)
+}
+
+// 进入列列表（点击表行）
+const enterColumnList = (row: Table) => {
+  currentTable.value = row
+  currentColumn.value = null
+  currentLevel.value = 'column'
+  selectedTable.value = row
+  loadColumnsForColumnTab(row.id)
+}
+
+// 进入值列表（点击列行或「样本值」）
+const enterValueList = async (row: Column) => {
+  currentColumn.value = row
+  currentLevel.value = 'value'
+  selectedColumn.value = row
+  await loadSamples(row.id)
+}
+
+// 返回上一级
+const goBack = () => {
+  if (currentLevel.value === 'value') {
+    currentLevel.value = 'column'
+    currentColumn.value = null
+    samples.value = []
+  } else if (currentLevel.value === 'column') {
+    currentLevel.value = 'table'
+    currentTable.value = null
+    columnsForTab.value = []
+  } else if (currentLevel.value === 'table') {
+    currentLevel.value = 'datasource'
+    currentDataSource.value = null
+    tablesForTab.value = []
+  }
+}
+
+// 面包屑点击：跳转到指定层级
+const goBackTo = (level: 'datasource' | 'table' | 'column') => {
+  if (level === 'datasource') {
+    currentLevel.value = 'datasource'
+    currentDataSource.value = null
+    currentTable.value = null
+    currentColumn.value = null
+    tablesForTab.value = []
+    columnsForTab.value = []
+    samples.value = []
+  } else if (level === 'table') {
+    currentLevel.value = 'table'
+    currentTable.value = null
+    currentColumn.value = null
+    columnsForTab.value = []
+    samples.value = []
+    if (currentDataSource.value) loadTablesForTableTab(currentDataSource.value.id)
+  } else if (level === 'column') {
+    currentLevel.value = 'column'
+    currentColumn.value = null
+    samples.value = []
+    if (currentTable.value) loadColumnsForColumnTab(currentTable.value.id)
+  }
+}
+
+// 数据源操作
+const handleDataSourceAction = async (command: string, ds: DataSource) => {
+  switch (command) {
+    case 'test':
+      await handleTest(ds.id)
+      break
+    case 'edit':
+      handleEdit(ds)
+      break
+    case 'delete':
+      await handleDelete(ds.id)
+      break
+  }
+}
+
+// 同步：数据库模式信息同步并存储、向量化
+const handleSync = async (ds: DataSource) => {
+  syncingIds.value = new Set([...syncingIds.value, ds.id])
+  try {
+    await syncDataSource(ds.id)
+    ElMessage.success('数据库模式同步成功')
+    await loadDataSources()
+  } catch (error: any) {
+    ElMessage.error(error.message || '同步失败')
+  } finally {
+    const next = new Set(syncingIds.value)
+    next.delete(ds.id)
+    syncingIds.value = next
+  }
+}
+
+// 向量化：对已同步的模式进行稠密/稀疏向量化
+const handleVectorize = async (ds: DataSource) => {
+  vectorizingIds.value = new Set([...vectorizingIds.value, ds.id])
+  try {
+    await vectorizeDataSource(ds.id)
+    ElMessage.success('数据源向量化成功')
+  } catch (error: any) {
+    ElMessage.error(error.message || '向量化失败')
+  } finally {
+    const next = new Set(vectorizingIds.value)
+    next.delete(ds.id)
+    vectorizingIds.value = next
+  }
+}
+
+// 创建数据源
+const handleCreate = () => {
+  editingDataSource.value = null
+  formData.value = {
+    name: '',
+    type: 'mysql',
+    host: '',
+    port: 3306,
+    database_name: '',
+    username: '',
+    password: '',
+    status: 'active',
+    description: '',
+  }
+  dialogVisible.value = true
+}
+
+// 编辑数据源
+const handleEdit = (row: DataSource) => {
+  editingDataSource.value = row
+  formData.value = {
+    name: row.name,
+    type: row.type,
+    host: row.host,
+    port: row.port,
+    database_name: row.database_name,
+    username: row.username,
+    password: '', // 不显示密码
+    status: row.status || 'active',
+    description: row.description || '',
+  }
+  dialogVisible.value = true
+}
+
+// 提交表单
+const handleSubmit = async () => {
+  if (!formRef.value) return
+  await formRef.value.validate(async (valid: boolean) => {
+    if (!valid) return
+
+    submitting.value = true
+    try {
+      if (editingDataSource.value) {
+        await updateDataSource(editingDataSource.value.id, formData.value)
+        ElMessage.success('更新成功')
+      } else {
+        await createDataSource(formData.value)
+        ElMessage.success('创建成功')
+      }
+      dialogVisible.value = false
+      loadDataSources()
+    } catch (error: any) {
+      ElMessage.error(error.message || '操作失败')
+    } finally {
+      submitting.value = false
+    }
+  })
+}
+
+// 删除数据源
+const handleDelete = async (id: number) => {
+  try {
+    await ElMessageBox.confirm('确定要删除这个数据源吗？', '提示', {
+      type: 'warning',
+    })
+    await deleteDataSource(id)
+    ElMessage.success('删除成功')
+    if (currentDataSource.value?.id === id) {
+      goBackTo('datasource')
+    }
+    loadDataSources()
+  } catch (error: any) {
+    if (error !== 'cancel') {
+      ElMessage.error(error.message || '删除失败')
+    }
+  }
+}
+
+// 测试连接
+const handleTest = async (id: number) => {
+  testingIds.value.add(id)
+  try {
+    const result = await testDataSource(id)
+    if (result.success) {
+      ElMessage.success('连接测试成功')
+    } else {
+      ElMessage.error(result.message || '连接测试失败')
+    }
+    loadDataSources()
+  } catch (error: any) {
+    ElMessage.error(error.message || '测试失败')
+  } finally {
+    testingIds.value.delete(id)
+  }
+}
+
+// ==================== 层级钻取：数据源 → 表 → 列 → 值 ====================
+const currentLevel = ref<'datasource' | 'table' | 'column' | 'value'>('datasource')
+const currentDataSource = ref<DataSource | null>(null)
+const currentTable = ref<Table | null>(null)
+const currentColumn = ref<Column | null>(null)
+
+const tablesForTab = ref<Table[]>([])
+const tablesLoading = ref(false)
+const columnsForTab = ref<Column[]>([])
+const columnsLoading = ref(false)
+
+// 对话框与表单共用
+const selectedTable = ref<Table | null>(null)
+const selectedColumn = ref<Column | null>(null)
+
+const backButtonText = computed(() => {
+  if (currentLevel.value === 'table') return '返回数据源'
+  if (currentLevel.value === 'column') return '返回表列表'
+  if (currentLevel.value === 'value') return '返回列列表'
+  return '返回'
+})
+
+// 表对话框
+const tableDialogVisible = ref(false)
+const editingTable = ref<Table | null>(null)
+const tableSubmitting = ref(false)
+const tableFormRef = ref()
+const tableFormData = ref<TableCreate>({
+  data_source_id: 0,
+  name: '',
+  name_cn: '',
+  table_schema: '',
+  comment: '',
+  row_count: 0,
+})
+
+// 列对话框
+const columnDialogVisible = ref(false)
+const editingColumn = ref<Column | null>(null)
+const columnSubmitting = ref(false)
+const columnFormRef = ref()
+const columnFormData = ref<ColumnCreate>({
+  table_id: 0,
+  name: '',
+  name_cn: '',
+  data_type: '',
+  is_nullable: true,
+  is_primary_key: false,
+  is_foreign_key: false,
+  default_value: '',
+  comment: '',
+  position: 0,
+})
+
+// 样本值对话框
+const sampleDialogVisible = ref(false)
+type SampleRow = Sample & { sample_data_display: string }
+const samples = ref<SampleRow[]>([])
+const samplesLoading = ref(false)
+const sampleFormDialogVisible = ref(false)
+const editingSample = ref<SampleRow | null>(null)
+const sampleSubmitting = ref(false)
+const sampleFormRef = ref()
+const sampleFormData = ref<{
+  sample_type: 'enum' | 'random'
+  sample_data_text: string
+}>({
+  sample_type: 'enum',
+  sample_data_text: '',
+})
+
+// 表 Tab：选择数据源后加载表列表
+const loadTablesForTableTab = async (dataSourceId: number) => {
+  tablesLoading.value = true
+  try {
+    const response = await getTables({ data_source_id: dataSourceId })
+    tablesForTab.value = response.items
+  } catch (error: any) {
+    ElMessage.error(error.message || '加载表列表失败')
+    tablesForTab.value = []
+  } finally {
+    tablesLoading.value = false
+  }
+}
+
+const onDataSourceForTableChange = (ds: DataSource | null) => {
+  if (!ds) {
+    tablesForTab.value = []
+    return
+  }
+  currentDataSource.value = ds
+  loadTablesForTableTab(ds.id)
+}
+
+// 列 Tab：选择数据源/表后加载
+const loadTablesForColumnTab = async (dataSourceId: number) => {
+  try {
+    const response = await getTables({ data_source_id: dataSourceId })
+    tablesForColumnTab.value = response.items
+    tableForColumn.value = null
+    columnsForTab.value = []
+  } catch (error: any) {
+    ElMessage.error(error.message || '加载表列表失败')
+    tablesForColumnTab.value = []
+  }
+}
+
+const loadColumnsForColumnTab = async (tableId: number) => {
+  columnsLoading.value = true
+  try {
+    const response = await getColumns({ table_id: tableId })
+    columnsForTab.value = response.items
+  } catch (error: any) {
+    ElMessage.error(error.message || '加载列列表失败')
+    columnsForTab.value = []
+  } finally {
+    columnsLoading.value = false
+  }
+}
+
+const onDataSourceForColumnChange = (ds: DataSource | null) => {
+  if (!ds) {
+    tablesForColumnTab.value = []
+    tableForColumn.value = null
+    columnsForTab.value = []
+    return
+  }
+  loadTablesForColumnTab(ds.id)
+}
+
+const onTableForColumnChange = (t: Table | null) => {
+  if (!t) {
+    columnsForTab.value = []
+    return
+  }
+  selectedTable.value = t
+  loadColumnsForColumnTab(t.id)
+}
+
+// 值 Tab：选择数据源/表/列后加载
+const loadTablesForValueTab = async (dataSourceId: number) => {
+  try {
+    const response = await getTables({ data_source_id: dataSourceId })
+    tablesForValueTab.value = response.items
+    tableForValue.value = null
+    columnForValue.value = null
+    columnsForValueTab.value = []
+    samples.value = []
+  } catch (error: any) {
+    ElMessage.error(error.message || '加载表列表失败')
+    tablesForValueTab.value = []
+  }
+}
+
+const loadColumnsForValueTab = async (tableId: number) => {
+  try {
+    const response = await getColumns({ table_id: tableId })
+    columnsForValueTab.value = response.items
+    columnForValue.value = null
+    samples.value = []
+  } catch (error: any) {
+    ElMessage.error(error.message || '加载列列表失败')
+    columnsForValueTab.value = []
+  }
+}
+
+const onDataSourceForValueChange = (ds: DataSource | null) => {
+  if (!ds) {
+    tablesForValueTab.value = []
+    tableForValue.value = null
+    columnForValue.value = null
+    columnsForValueTab.value = []
+    samples.value = []
+    return
+  }
+  loadTablesForValueTab(ds.id)
+}
+
+const onTableForValueChange = (t: Table | null) => {
+  if (!t) {
+    columnsForValueTab.value = []
+    columnForValue.value = null
+    samples.value = []
+    return
+  }
+  loadColumnsForValueTab(t.id)
+}
+
+const onColumnForValueChange = async (c: Column | null) => {
+  if (!c) {
+    samples.value = []
+    return
+  }
+  selectedColumn.value = c
+  await loadSamples(c.id)
+}
+
+// 列 Tab 中新建列：用当前选中的表
+const handleCreateColumnFromTab = () => {
+  if (!tableForColumn.value) return
+  selectedTable.value = tableForColumn.value
+  handleCreateColumn()
+}
+
+// 值 Tab 中新建样本值：用当前选中的列
+const handleCreateSampleFromTab = () => {
+  if (!columnForValue.value) return
+  selectedColumn.value = columnForValue.value
+  handleCreateSample()
+}
+
+// 创建表（表 Tab 使用 currentDataSourceForTable）
+const handleCreateTable = () => {
+  const ds = currentDataSourceForTable.value || currentDataSource.value
+  if (!ds) return
+  currentDataSource.value = ds
+  editingTable.value = null
+  tableFormData.value = {
+    data_source_id: ds.id,
+    name: '',
+    name_cn: '',
+    table_schema: '',
+    comment: '',
+    row_count: 0,
+  }
+  tableDialogVisible.value = true
+}
+
+// 编辑表
+const handleEditTable = (row: Table) => {
+  editingTable.value = row
+  tableFormData.value = {
+    data_source_id: row.data_source_id,
+    name: row.name,
+    name_cn: row.name_cn || '',
+    table_schema: row.table_schema || '',
+    comment: row.comment || '',
+    row_count: row.row_count || 0,
+  }
+  tableDialogVisible.value = true
+}
+
+// 提交表表单
+const handleSubmitTable = async () => {
+  if (!tableFormData.value.name) {
+    ElMessage.warning('请填写表名')
+    return
+  }
+
+  tableSubmitting.value = true
+  try {
+    if (editingTable.value) {
+      await updateTable(editingTable.value.id, tableFormData.value)
+      ElMessage.success('更新成功')
+    } else {
+      await createTable(tableFormData.value)
+      ElMessage.success('创建成功')
+    }
+    tableDialogVisible.value = false
+    const dsId = currentDataSourceForTable.value?.id ?? currentDataSource.value?.id
+    if (dsId) {
+      await loadTablesForTableTab(dsId)
+    }
+  } catch (error: any) {
+    ElMessage.error(error.message || '操作失败')
+  } finally {
+    tableSubmitting.value = false
+  }
+}
+
+// 删除表
+const handleDeleteTable = async (id: number) => {
+  try {
+    await ElMessageBox.confirm('确定要删除这个表吗？', '提示', {
+      type: 'warning',
+    })
+    await deleteTable(id)
+    ElMessage.success('删除成功')
+    const dsId = currentDataSourceForTable.value?.id ?? currentDataSource.value?.id
+    if (dsId) {
+      await loadTablesForTableTab(dsId)
+    }
+    if (tableForColumn.value?.id === id) {
+      tableForColumn.value = null
+      columnsForTab.value = []
+    }
+    if (tableForValue.value?.id === id) {
+      tableForValue.value = null
+      columnForValue.value = null
+      columnsForValueTab.value = []
+      samples.value = []
+    }
+  } catch (error: any) {
+    if (error !== 'cancel') {
+      ElMessage.error(error.message || '删除失败')
+    }
+  }
+}
+
+// 创建列
+const handleCreateColumn = () => {
+  if (!selectedTable.value) {
+    ElMessage.warning('请先选择表')
+    return
+  }
+  editingColumn.value = null
+  columnFormData.value = {
+    table_id: selectedTable.value.id,
+    name: '',
+    name_cn: '',
+    data_type: '',
+    is_nullable: true,
+    is_primary_key: false,
+    is_foreign_key: false,
+    default_value: '',
+    comment: '',
+    position: 0,
+  }
+  columnDialogVisible.value = true
+}
+
+// 编辑列
+const handleEditColumn = (row: Column) => {
+  editingColumn.value = row
+  columnFormData.value = {
+    table_id: row.table_id,
+    name: row.name,
+    name_cn: row.name_cn || '',
+    data_type: row.data_type,
+    is_nullable: row.is_nullable ?? true,
+    is_primary_key: row.is_primary_key ?? false,
+    is_foreign_key: row.is_foreign_key ?? false,
+    default_value: row.default_value || '',
+    comment: row.comment || '',
+    position: row.position || 0,
+  }
+  columnDialogVisible.value = true
+}
+
+// 提交列表单
+const handleSubmitColumn = async () => {
+  if (!columnFormData.value.name || !columnFormData.value.data_type) {
+    ElMessage.warning('请填写列名和数据类型')
+    return
+  }
+
+  columnSubmitting.value = true
+  try {
+    if (editingColumn.value) {
+      await updateColumn(editingColumn.value.id, columnFormData.value)
+      ElMessage.success('更新成功')
+    } else {
+      await createColumn(columnFormData.value)
+      ElMessage.success('创建成功')
+    }
+    columnDialogVisible.value = false
+    const tableId = tableForColumn.value?.id ?? selectedTable.value?.id
+    if (tableId) {
+      await loadColumnsForColumnTab(tableId)
+    }
+  } catch (error: any) {
+    ElMessage.error(error.message || '操作失败')
+  } finally {
+    columnSubmitting.value = false
+  }
+}
+
+// 删除列
+const handleDeleteColumn = async (id: number) => {
+  try {
+    await ElMessageBox.confirm('确定要删除这个列吗？', '提示', {
+      type: 'warning',
+    })
+    await deleteColumn(id)
+    ElMessage.success('删除成功')
+    const tableId = tableForColumn.value?.id ?? selectedTable.value?.id
+    if (tableId) {
+      await loadColumnsForColumnTab(tableId)
+    }
+    if (columnForValue.value?.id === id) {
+      columnForValue.value = null
+      columnsForValueTab.value = columnsForValueTab.value.filter((c) => c.id !== id)
+      samples.value = []
+    }
+    if (selectedColumn.value?.id === id) {
+      selectedColumn.value = null
+    }
+  } catch (error: any) {
+    if (error !== 'cancel') {
+      ElMessage.error(error.message || '删除失败')
+    }
+  }
+}
+
+// 管理列样本值
+const handleManageColumnSamples = async (row: Column) => {
+  selectedColumn.value = row
+  sampleDialogVisible.value = true
+  await loadSamples(row.id)
+}
+
+const formatSampleDataForDisplay = (sampleData: string): string => {
+  if (!sampleData) return ''
+  const trimmed = sampleData.trim()
+  if (!trimmed) return ''
+  try {
+    return JSON.stringify(JSON.parse(trimmed), null, 2)
+  } catch {
+    return sampleData
+  }
+}
+
+// 加载样本列表
+const loadSamples = async (columnId: number) => {
+  samplesLoading.value = true
+  try {
+    const response = await getSamples({ column_id: columnId })
+    samples.value = response.items.map((sample) => ({
+      ...sample,
+      sample_data_display: formatSampleDataForDisplay(sample.sample_data),
+    }))
+  } catch (error: any) {
+    ElMessage.error(error.message || '加载样本列表失败')
+  } finally {
+    samplesLoading.value = false
+  }
+}
+
+// 创建样本值
+const handleCreateSample = () => {
+  if (!selectedColumn.value) {
+    ElMessage.warning('请先选择列')
+    return
+  }
+  editingSample.value = null
+  sampleFormData.value = {
+    sample_type: 'enum',
+    sample_data_text: '',
+  }
+  sampleFormDialogVisible.value = true
+}
+
+// 编辑样本值
+const handleEditSample = (row: SampleRow) => {
+  editingSample.value = row
+  sampleFormData.value = {
+    sample_type: (row.sample_type as any) || 'enum',
+    sample_data_text: formatSampleDataForDisplay(row.sample_data),
+  }
+  sampleFormDialogVisible.value = true
+}
+
+// 查看样本数据
+const handleViewSampleData = (row: SampleRow) => {
+  ElMessageBox.alert(formatSampleDataForDisplay(row.sample_data), '样本数据', {
+    confirmButtonText: '确定',
+  })
+}
+
+// 提交样本表单
+const handleSubmitSample = async () => {
+  if (!sampleFormData.value.sample_data_text) {
+    ElMessage.warning('请填写样本数据')
+    return
+  }
+
+  if (!selectedColumn.value) {
+    ElMessage.warning('请先选择列')
+    return
+  }
+
+  sampleSubmitting.value = true
+  try {
+    const createPayload: SampleCreate = {
+      column_id: selectedColumn.value.id,
+      sample_type: sampleFormData.value.sample_type,
+      sample_data: sampleFormData.value.sample_data_text,
+    }
+
+    if (editingSample.value) {
+      const updatePayload: SampleUpdate = {
+        sample_type: sampleFormData.value.sample_type,
+        sample_data: sampleFormData.value.sample_data_text,
+      }
+      await updateSample(editingSample.value.id, updatePayload)
+      ElMessage.success('更新成功')
+    } else {
+      await createSample(createPayload)
+      ElMessage.success('创建成功')
+    }
+    sampleFormDialogVisible.value = false
+    if (selectedColumn.value) {
+      await loadSamples(selectedColumn.value.id)
+    }
+  } catch (error: any) {
+    ElMessage.error(error.message || '操作失败')
+  } finally {
+    sampleSubmitting.value = false
+  }
+}
+
+// 删除样本值
+const handleDeleteSample = async (id: string) => {
+  try {
+    await ElMessageBox.confirm('确定要删除这个样本值吗？', '提示', {
+      type: 'warning',
+    })
+    await deleteSample(id)
+    ElMessage.success('删除成功')
+    if (selectedColumn.value) {
+      await loadSamples(selectedColumn.value.id)
+    }
+  } catch (error: any) {
+    if (error !== 'cancel') {
+      ElMessage.error(error.message || '删除失败')
+    }
+  }
+}
+
+onMounted(() => {
+  loadDataSources()
+})
+</script>
+
+<style scoped>
+.datasource-container {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.toolbar {
+  flex-shrink: 0;
+}
+
+.main-tabs {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.main-tabs :deep(.el-tabs__content) {
+  flex: 1;
+  overflow: auto;
+}
+
+.tab-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.data-source-list.full-width {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 12px;
+}
+
+.panel-header {
+  padding: 16px;
+  border-bottom: 1px solid #e4e7ed;
+  background: #f5f7fa;
+}
+
+.data-source-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+}
+
+.data-source-card {
+  padding: 12px;
+  margin-bottom: 8px;
+  border: 1px solid #e4e7ed;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.2s;
+  background: white;
+}
+
+.data-source-card:hover {
+  border-color: #409eff;
+  box-shadow: 0 2px 8px rgba(64, 158, 255, 0.1);
+}
+
+.data-source-card.active {
+  border-color: #409eff;
+  background: #ecf5ff;
+}
+
+.card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.card-actions {
+  flex-shrink: 0;
+  line-height: 0;
+}
+
+.card-footer {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+  margin: 12px -12px -12px -12px;
+  padding: 12px;
+  border-top: 1px solid #ebeef5;
+  background: #fafbfc;
+  border-radius: 0 0 6px 6px;
+}
+
+.card-footer :deep(.footer-btn) {
+  font-size: 12px;
+  padding: 6px 14px;
+  border-radius: 6px;
+  font-weight: 500;
+  transition: all 0.2s ease;
+}
+
+.card-footer :deep(.footer-btn-sync) {
+  color: #409eff;
+  border-color: #b3d8ff;
+  background: #ecf5ff;
+}
+
+.card-footer :deep(.footer-btn-sync:hover) {
+  color: #fff;
+  background: #409eff;
+  border-color: #409eff;
+}
+
+.card-footer :deep(.footer-btn-vectorize) {
+  color: #67c23a;
+  border-color: #c2e7b0;
+  background: #f0f9eb;
+}
+
+.card-footer :deep(.footer-btn-vectorize:hover) {
+  color: #fff;
+  background: #67c23a;
+  border-color: #67c23a;
+}
+
+.card-body {
+  font-size: 13px;
+}
+
+.info-item {
+  display: flex;
+  align-items: center;
+  margin-bottom: 6px;
+  gap: 8px;
+}
+
+.info-item .label {
+  color: #909399;
+  min-width: 60px;
+}
+
+.info-item .value {
+  color: #303133;
+  flex: 1;
+}
+
+.tab-content {
+  padding: 16px;
+}
+
+.empty-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 200px;
+}
+
+.sample-management {
+  padding: 0;
+}
+</style>

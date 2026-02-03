@@ -1,0 +1,55 @@
+import asyncio
+import logging
+import os
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from src.core.loader import get_str_env
+from src.server.chat import router as chat_router
+from src.server.datasource import router as datasource_router
+from src.server.table import router as table_router
+from src.server.column import router as column_router
+from src.server.samples import router as samples_router
+from src.server.schema import router as schema_router
+
+
+logger = logging.getLogger(__name__)
+
+# Configure Windows event loop policy for PostgreSQL compatibility
+# On Windows, psycopg requires a selector-based event loop, not the default ProactorEventLoop
+if os.name == "nt":
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+
+INTERNAL_SERVER_ERROR_DETAIL = "Internal Server Error"
+
+app = FastAPI(
+    title="ED-SQL API",
+    description="API for ED-SQL",
+    version="0.1.0",
+)
+
+
+# Add CORS middleware
+# It's recommended to load the allowed origins from an environment variable
+# for better security and flexibility across different environments.
+allowed_origins_str = get_str_env("ALLOWED_ORIGINS", "http://localhost:3000,http://localhost:3001")
+allowed_origins = [origin.strip() for origin in allowed_origins_str.split(",")]
+
+logger.info(f"Allowed origins: {allowed_origins}")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=allowed_origins,  # Restrict to specific origins
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],  # Use the configured list of methods
+    allow_headers=["*"],  # Now allow all headers, but can be restricted further
+)
+
+# 注册路由
+app.include_router(chat_router)
+app.include_router(datasource_router)
+app.include_router(table_router)
+app.include_router(column_router)
+app.include_router(samples_router)
+app.include_router(schema_router)
