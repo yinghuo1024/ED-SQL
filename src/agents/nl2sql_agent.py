@@ -99,23 +99,14 @@ class Nl2SqlAgent(GraphStreaming):
     async def _stream_graph_events(
         self, workflow_input, workflow_config, thread_id
     ) -> AsyncGenerator[str, None]:
-        """
-        Stream events from the graph and process them.
 
-        messages 与 custom 来源的事件均包装为 thinking 事件（便于前端用 <think></think> 展示）；
-        生成完成后从最终 state 取 sql 与执行结果，作为普通 message_chunk 下发。
-
-        输出事件类型：
-        - thinking: messages/custom 的包装事件，data 含 inner_event（原类型）及原 payload
-        - message_chunk: 最终 SQL + 剪枝后的执行结果（流结束后从 state 取）
-        - usage: token 用量
-        - error: 错误信息
-        """
         self.logger.debug("[%s] Starting graph event stream", thread_id)
         try:
+            event_count = 0
             step_index = 0
             chunk_id_base = uuid.uuid4().hex
             final_state: Optional[NL2SQLState] = None
+            last_node = None
 
             async for event in self.graph.astream(
                 workflow_input,
@@ -126,14 +117,17 @@ class Nl2SqlAgent(GraphStreaming):
                 _, mode, data = event
 
                 if mode == "messages":
+
                     msg, metadata = data
-                    metadata["step_index"] = step_index
-                    metadata["chunk_id_base"] = chunk_id_base
-                    async for event in self._process_message_chunk(
-                        msg, metadata, thread_id
-                    ):
-                        yield event
-                    step_index += 1
+                    current_node = metadata.get("langgraph_node")
+                    if current_node == "planner" or current_node == "answer":
+                        metadata["step_index"] = step_index
+                        metadata["chunk_id_base"] = chunk_id_base
+                        async for event in self._process_message_chunk(
+                            msg, metadata, thread_id
+                        ):
+                            yield event
+                        step_index += 1
                 elif mode == "custom":
                     metadata = {
                         "chunk_id_base": chunk_id_base,
