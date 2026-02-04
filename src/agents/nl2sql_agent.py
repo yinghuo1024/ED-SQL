@@ -1,22 +1,19 @@
-import json
 import logging
 import uuid
 import time
-from typing import AsyncGenerator, List, Optional, Tuple
+from typing import AsyncGenerator, List, Optional
 
 from langchain_core.messages import AIMessage
 
 from src.graph.state import ExecutionResult, NL2SQLResult, NL2SQLState, Usage
 from src.agents.graph_streaming import GraphStreaming
 from src.graph.builder import build_nl2sql_graph_with_memory
-from src.utils.log_sanitizer import sanitize_thread_id
 from src.utils.data_formatter import format_data_preview
 
 class Nl2SqlAgent(GraphStreaming):
     """
         nl2sql agent
     """
-
     def __init__(self):
         super().__init__()
         self.graph = build_nl2sql_graph_with_memory()
@@ -73,7 +70,6 @@ class Nl2SqlAgent(GraphStreaming):
         thread_id: str,
         datasource_id: int,
     ):
-        
         workflow_input = {
             "messages": [
                 {
@@ -106,7 +102,6 @@ class Nl2SqlAgent(GraphStreaming):
             step_index = 0
             chunk_id_base = uuid.uuid4().hex
             final_state: Optional[NL2SQLState] = None
-            last_node = None
 
             async for event in self.graph.astream(
                 workflow_input,
@@ -143,42 +138,21 @@ class Nl2SqlAgent(GraphStreaming):
                     step_index += 1
                 elif mode == "values":
                     final_state = data
-
             if final_state:
-                sql = final_state.get("generated_sql", [])[-1] if final_state.get("generated_sql") else None
-                execution_result = final_state.get("sql_execution_result", [])[-1] if final_state.get("sql_execution_result") else None
-                msg_str = self._process_result_message(sql, execution_result)
-                msg = AIMessage(content=msg_str, role="assistant")
-
+                usage_payload = final_state.get(
+                    "usage",
+                    {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+                )
                 metadata = {
                     "chunk_id_base": chunk_id_base,
                     "step_index": step_index,
                     "created": int(time.time()),
                 }
-                async for event in self._process_message_chunk(msg, metadata, thread_id):
+                self.logger.debug(f"[{thread_id}] Final Usage: {usage_payload}")
+                async for event in self._process_message_chunk(
+                    Usage(**usage_payload), metadata, thread_id
+                ):
                     yield event
-                step_index += 1
-
-                # Usage 不是消息类型，不能走 _process_message_chunk，需单独下发 usage 事件
-                usage_payload = final_state.get(
-                    "usage",
-                    {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
-                )
-                if isinstance(usage_payload, dict):
-                    usage_data = usage_payload
-                elif hasattr(usage_payload, "model_dump"):
-                    usage_data = usage_payload.model_dump()
-                else:
-                    usage_data = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
-                yield self._make_event(
-                    "usage",
-                    {
-                        "thread_id": thread_id,
-                        "chunk_id_base": chunk_id_base,
-                        "step_index": step_index,
-                        **usage_data,
-                    },
-                )
             yield "data: [DONE]\n\n"
                 
         except Exception as e:
