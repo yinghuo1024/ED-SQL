@@ -5,9 +5,11 @@ Evidence-driven Role-aware Exploratory Schema Linking
 Token-Exploratory Schema Linking (TESL)
 中文：分词自探索式模式链接方法
 
+模式链接使用混合检索（稠密 + 稀疏），原理以语义相似度为主：稠密检索基于向量语义匹配，稀疏检索补充关键词召回，二者融合后做角色感知评分与重排序。
+
 1. 分词
 2. 剪枝
-3. 检索融合
+3. 检索融合（混合检索）
 4. 重排序（与问题重排序）
 """
 import numpy as np

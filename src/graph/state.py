@@ -64,6 +64,9 @@ class NL2SQLResult(BaseModel):
     """
     success: bool = Field(description="nl2sql是否成功")
     sql: Optional[str] = Field(default=None, description="nl2sql生成的SQL")
+    tool_call_history: Optional[List[Dict[str, Any]]] = Field(default=None, description="工具调用历史")
+    tool_call_count: Dict[str, int] = Field(default_factory=dict, description="工具调用次数")
+    usage: Usage = Field(default_factory=Usage)
     execution_result: Optional[ExecutionResult] = Field(default=None, description="nl2sql执行结果")
     error: Optional[str] = Field(default=None, description="nl2sql错误信息")
 
@@ -90,6 +93,7 @@ class NL2SQLState(MessagesState):
     generated_sql: Optional[List[str]]  # 生成的 SQL
     sql_validation_result: Optional[List[ValidationResult]]  # sql 验证结果
     sql_execution_result: Optional[List[ExecutionResult]]  # sql 执行结果
+    sql_summary: str  # sql 摘要
 
     # 列值验证
     value_verification_results: Optional[List["ValueVerificationResult"]]  # 列值验证结果列表
@@ -101,7 +105,8 @@ class NL2SQLState(MessagesState):
     error: Optional[str]  # 错误信息
     
     # 工具调用统计
-    tool_call_stats: Optional[Dict[str, int]]  # 各工具调用次数统计，如 {"schema_linker_tool": 2, "sql_generator_tool": 3}
+    tool_call_history: Optional[List[Dict[str, Any]]] # 工具调用历史
+    tool_call_count: Dict[str, int] = Field(default_factory=dict, description="工具调用次数")
 
     usage: Usage = Field(default_factory=Usage)
 

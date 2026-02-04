@@ -12,6 +12,7 @@ class EmbeddingService:
     def __init__(self):
         self.config = get_config().embedding
         self.logger = logging.getLogger(__name__)
+        self.logger.info(f"{self.config}")
     
     def get_sparse_embedding(self, text: List[str]) -> List[Dict[int, float]]:
         """

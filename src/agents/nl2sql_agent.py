@@ -61,6 +61,9 @@ class Nl2SqlAgent(GraphStreaming):
             success=state.get("success", False),
             sql=last_sql,
             execution_result=last_execution_result,
+            tool_call_history=state.get("tool_call_history", []),
+            tool_call_count=state.get("tool_call_count", {}),
+            usage=state.get("usage", Usage()),
             error=state.get("error", ""),
         )
 
@@ -93,33 +96,6 @@ class Nl2SqlAgent(GraphStreaming):
         ):
             yield event
 
-    def _parse_sse_event(self, sse_str: str) -> Optional[Tuple[str, dict]]:
-        """解析 SSE 字符串为 (event_type, data)。解析失败返回 None。"""
-        lines = sse_str.strip().split("\n")
-        event_type: Optional[str] = None
-        data_str: Optional[str] = None
-        for line in lines:
-            if line.startswith("event:"):
-                event_type = line[6:].strip()
-            elif line.startswith("data:"):
-                data_str = line[5:].strip()
-        if event_type is None or data_str is None:
-            return None
-        try:
-            data = json.loads(data_str)
-            return (event_type, data)
-        except (json.JSONDecodeError, TypeError):
-            return None
-
-    def _wrap_as_thinking(self, sse_str: str) -> str:
-        """将一条 SSE 事件包装为 thinking 事件，便于前端用 <think></think> 展示。"""
-        parsed = self._parse_sse_event(sse_str)
-        if parsed is None:
-            return sse_str
-        event_type, data = parsed
-        thinking_data = {"inner_event": event_type, **data}
-        return self._make_event("thinking", thinking_data)
-
     async def _stream_graph_events(
         self, workflow_input, workflow_config, thread_id
     ) -> AsyncGenerator[str, None]:
@@ -147,7 +123,6 @@ class Nl2SqlAgent(GraphStreaming):
                 stream_mode=["messages", "custom", "values"],
                 subgraphs=True,
             ):
-                self.logger.info(f"event: {event}")
                 _, mode, data = event
 
                 if mode == "messages":
@@ -157,7 +132,7 @@ class Nl2SqlAgent(GraphStreaming):
                     async for event in self._process_message_chunk(
                         msg, metadata, thread_id
                     ):
-                        yield self._wrap_as_thinking(event)
+                        yield event
                     step_index += 1
                 elif mode == "custom":
                     metadata = {
@@ -170,7 +145,7 @@ class Nl2SqlAgent(GraphStreaming):
                     async for event in self._process_message_chunk(
                         msg, metadata, thread_id
                     ):
-                        yield self._wrap_as_thinking(event)
+                        yield event
                     step_index += 1
                 elif mode == "values":
                     final_state = data

@@ -10,13 +10,13 @@ from fastapi import APIRouter, HTTPException
 
 from src.agents.nl2sql_agent import Nl2SqlAgent
 from src.models.dto.request.nl2sql import Nl2SqlRequest
-from src.models.dto.response import OpenAIResponse
+from src.models.dto.response import GeneralResponse
 
 router = APIRouter(prefix="/api/nl2sql", tags=["nl2sql - chat"])
 
 nl2sql_agent = Nl2SqlAgent()
 
-@router.post("/chat", response_model=OpenAIResponse)
+@router.post("/chat", response_model=GeneralResponse)
 async def nl2sql_chat(request: Nl2SqlRequest):
     query = request.query
     if not query:
@@ -29,10 +29,15 @@ async def nl2sql_chat(request: Nl2SqlRequest):
     thread_id = request.thread_id
     if not thread_id:
         thread_id = str(uuid4())
+    
+    result = await nl2sql_agent.run(query, thread_id, datasource_id)
+    return GeneralResponse(
+        success=True,
+        message="NL2SQL 查询成功",
+        data=result
+    )
 
-    return await nl2sql_agent.run(query, thread_id, datasource_id)
-
-@router.post("/chat/stream")
+@router.post("/chat/stream", response_model=GeneralResponse)
 async def nl2sql_stream(request: Nl2SqlRequest):
 
     query = request.query

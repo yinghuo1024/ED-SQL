@@ -35,7 +35,7 @@ async def _schema_linker_core(state: NL2SQLState, config: RunnableConfig) -> Dic
         if result_state:
             schema_candidates = result_state.get("schema_candidates", [])
             M_schema_str = result_state.get("M_schema_str", "")
-            logger.info("schema_linker done candidates=%d M_len=%d", len(schema_candidates), len(M_schema_str or ""))
+            logger.debug("schema_linker done candidates=%d M_len=%d", len(schema_candidates), len(M_schema_str or ""))
         return result_state
     except Exception as e:
         logger.exception("schema_linker failed: %s", e)
@@ -75,7 +75,7 @@ async def generate_sql(state: NL2SQLState, config: RunnableConfig) -> Dict[str, 
         if not new_sql:
             raise ValueError("SQL 生成结果为空")
         
-        logger.info("generate_sql ok len=%d", len(new_sql or ""))
+        logger.debug(f"new_sql={new_sql or ''}")
         return {
             "generated_sql": generated_sql_list + [new_sql],
             "usage": updated_usage,
@@ -114,11 +114,6 @@ async def validate_sql(state: NL2SQLState) -> Dict[str, Any]:
 
     try:
         validation_result = await ExecutionDrivenNL2SQL.validate_sql(sql)
-        
-        if validation_result.is_sql_valid:
-            logger.info("validate_sql ok")
-        else:
-            logger.warning("validate_sql fail: %s", validation_result.issues)
         
         return {
             "sql_validation_result": validation_list + [validation_result],
@@ -174,12 +169,6 @@ async def execute_sql(state: NL2SQLState, config: RunnableConfig) -> Dict[str, A
 
     try:
         execution_result = await ExecutionDrivenNL2SQL.execute_sql(datasource_id, sql)
-
-        if execution_result.success:
-            data_count = len(execution_result.data) if execution_result.data else 0
-            logger.info("execute_sql ok rows=%d", data_count)
-        else:
-            logger.warning("execute_sql fail: %s", execution_result.error)
         
         return {
             "sql_execution_result": execution_list + [execution_result],

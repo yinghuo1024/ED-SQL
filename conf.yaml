@@ -16,18 +16,6 @@ CODE_MODEL:
   api_key: $CODE_MODEL__api_key
   max_retries: 3 # Maximum number of retries for LLM calls
 
-EMBEDDING_MODEL:
-  base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
-  model: text-embedding-v4
-  api_key: $EMBEDDING_MODEL__api_key
-  max_retries: 3 # Maximum number of retries for LLM calls
-
-RERANK_MODEL:
-  base_url: https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank
-  model: qwen3-rerank
-  api_key: $RERANK_MODEL__api_key
-  max_retries: 3 # Maximum number of retries for LLM calls
-
 NEO4J:
   uri: bolt://localhost:7687
   user: neo4j

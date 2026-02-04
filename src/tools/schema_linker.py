@@ -2,6 +2,7 @@
     模式链接工具
     
     此工具作为子图的触发器，由 execute_tools_node 解析并调用 schema_linker_graph。
+    底层采用混合检索，原理以语义相似度为主，支持用不同表述/同义词检索到相关表列。
 """
 from langchain_core.tools import tool
 
@@ -9,7 +10,7 @@ from langchain_core.tools import tool
 @tool
 def schema_linker_tool(query: str) -> str:
     """
-    根据问题检索相关的数据库表和列（模式链接）。
+    根据问题检索相关的数据库表和列（模式链接）。采用混合检索，以语义相似度为主。
     
     使用场景：
     - 初始状态，尚未进行模式链接
