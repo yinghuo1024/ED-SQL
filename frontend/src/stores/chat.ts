@@ -87,15 +87,12 @@ export const useChatStore = defineStore('chat', () => {
   }
   
   /**
-   * 更新最后一条消息（用于流式响应）
+   * 更新最后一条消息（用于流式响应）；SQL 仅从 content 展示时解析，不在此处写入
    */
-  function updateLastMessage(content: string, sql?: string) {
+  function updateLastMessage(content: string) {
     const lastMessage = messages.value[messages.value.length - 1]
     if (lastMessage && lastMessage.role === 'assistant') {
       lastMessage.content = content
-      if (sql) {
-        lastMessage.sql = sql
-      }
     }
   }
   
