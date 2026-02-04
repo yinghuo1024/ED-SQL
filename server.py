@@ -51,7 +51,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--port",
         type=int,
-        default=8001,
+        default=8000,
         help="Port to bind the server to (default: 8001)",
     )
     parser.add_argument(

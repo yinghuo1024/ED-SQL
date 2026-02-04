@@ -7,6 +7,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from src.core.loader import get_str_env
 from src.server.chat import router as chat_router
+from src.server.chat_session import router as chat_session_router
+from src.server.chat_message import router as chat_message_router
 from src.server.datasource import router as datasource_router
 from src.server.table import router as table_router
 from src.server.column import router as column_router
@@ -48,6 +50,8 @@ app.add_middleware(
 
 # 注册路由
 app.include_router(chat_router)
+app.include_router(chat_session_router)
+app.include_router(chat_message_router)
 app.include_router(datasource_router)
 app.include_router(table_router)
 app.include_router(column_router)
