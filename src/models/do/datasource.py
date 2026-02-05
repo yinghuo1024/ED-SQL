@@ -13,7 +13,7 @@ class DataSource(SQLModel, table=True):
     
     id: Optional[int] = Field(default=None, primary_key=True, description="数据源ID")
     name: str = Field(max_length=255, description="数据源名称")
-    type: str = Field(max_length=50, description="数据源类型：mysql, postgresql")
+    type: str = Field(max_length=50, description="数据源类型：mysql, postgresql, sqlite")
     host: str = Field(max_length=255, description="主机地址")
     port: int = Field(description="端口号")
     database_name: str = Field(max_length=255, description="数据库名称")

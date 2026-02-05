@@ -8,10 +8,10 @@ from pydantic import BaseModel, Field
 class DataSourceCreate(BaseModel):
     """创建数据源请求 DTO"""
     name: str = Field(max_length=255, description="数据源名称")
-    type: str = Field(default="mysql", max_length=50, description="数据源类型：mysql, postgresql")
-    host: str = Field(default="127.0.0.1", max_length=255, description="主机地址")
-    port: int = Field(default=3306, description="端口号")
-    database_name: str = Field(max_length=255, description="数据库名称")
+    type: str = Field(default="mysql", max_length=50, description="数据源类型：mysql, postgresql, sqlite")
+    host: str = Field(default="127.0.0.1", max_length=255, description="主机地址（SQLite 可忽略）")
+    port: int = Field(default=3306, description="端口号（SQLite 可忽略）")
+    database_name: str = Field(max_length=255, description="数据库名称；SQLite 时为数据库文件路径，如 ./data.db 或 /path/to.db")
     username: str = Field(default="root", max_length=255, description="用户名")
     password: str = Field(default="123456", max_length=255, description="密码（加密存储）")
     connection_url: Optional[str] = Field(default=None, max_length=1000, description="完整连接URL")

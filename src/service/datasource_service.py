@@ -209,7 +209,7 @@ class DataSourceService:
         """
         构建数据库连接URL
         
-        支持 MySQL 和 PostgreSQL 数据库类型，自动处理特殊字符的URL编码。
+        支持 MySQL、PostgreSQL 和 SQLite，自动处理特殊字符的URL编码。
         
         Args:
             datasource: 数据源对象（DataSource 或 DataSourceCreate）
@@ -218,31 +218,37 @@ class DataSourceService:
             str: 格式化的数据库连接URL
             
         Examples:
-            MySQL: mysql://user:pass@host:3306/database
-            PostgreSQL: postgresql://user:pass@host:5432/database
+            MySQL: mysql+pymysql://user:pass@host:3306/database
+            PostgreSQL: postgresql+psycopg://user:pass@host:5432/database
+            SQLite: sqlite:///./data.db 或 sqlite:////absolute/path/to.db
         """
+        db_type = (datasource.type or "").strip().lower()
+
+        # SQLite：使用 database_name 作为数据库文件路径，无需 host/port/用户名密码
+        if db_type == "sqlite":
+            path = (datasource.database_name or "").strip().replace("\\", "/")
+            if not path:
+                raise ValueError("SQLite 数据源必须填写 database_name（数据库文件路径，如 ./data.db）")
+            if path.startswith("/"):
+                return f"sqlite://{path}"
+            return f"sqlite:///{path}"
+
         # URL编码用户名和密码，处理特殊字符（如 @, :, /, # 等）
         encoded_username = quote_plus(datasource.username) if datasource.username else ""
         encoded_password = quote_plus(datasource.password) if datasource.password else ""
-        
-        # 根据数据库类型构建连接URL
-        db_type = datasource.type.lower() if datasource.type else ""
-        
+
         # MySQL 和 PostgreSQL 使用不同的驱动前缀
         if db_type == "mysql":
             scheme = "mysql+pymysql"  # 使用 pymysql 驱动
-        elif db_type == "postgresql" or db_type == "postgres":
+        elif db_type in ("postgresql", "postgres"):
             scheme = "postgresql+psycopg"  # 使用 psycopg 驱动
         else:
-            # 默认使用原始类型
             scheme = db_type if db_type else ""
-        
-        # 构建连接URL
-        # 格式: scheme://username:password@host:port/database
+
+        # 构建连接URL: scheme://username:password@host:port/database
         connection_url = (
             f"{scheme}://{encoded_username}:{encoded_password}"
             f"@{datasource.host}:{datasource.port}/{datasource.database_name}"
         )
-        
         return connection_url
 

@@ -19,16 +19,15 @@ async def create_datasource(request: DataSourceCreate):
     创建数据源
     
     - **name**: 数据源名称（必填）
-    - **type**: 数据源类型，如 mysql, postgresql（必填）
-    - **host**: 主机地址（必填）
-    - **port**: 端口号（必填）
-    - **database_name**: 数据库名称（必填）
-    - **username**: 用户名（必填）
-    - **password**: 密码（必填）
-    - **connection_url**: 完整连接URL（可选）
+    - **type**: 数据源类型：mysql, postgresql, sqlite（必填）
+    - **host**: 主机地址（SQLite 可忽略）
+    - **port**: 端口号（SQLite 可忽略）
+    - **database_name**: 数据库名称（必填）；**SQLite 时填数据库文件路径**，如 ``./data.db``、``/path/to/app.db``
+    - **username** / **password**: 用户名与密码（SQLite 可忽略）
+    - **connection_url**: 完整连接 URL（可选，一般由系统根据 type 等自动生成）
     - **status**: 状态，默认为 active（可选）
     - **description**: 数据源描述（可选）
-    - **creator_id**: 创建者ID（可选）
+    - **creator_id**: 创建者 ID（可选）
     """
     try:
         # 将请求模型转换为服务层模型

@@ -201,6 +201,24 @@ npm run dev
 
 表、列、样本等 CRUD：`/api/nl2sql/schema/table`、`/api/nl2sql/schema/column`、`/api/nl2sql/samples`。完整列表见 Swagger UI。
 
+### 对接 SQLite 数据源
+
+数据源类型支持 **mysql**、**postgresql**、**sqlite**。对接 SQLite 时：
+
+- **type** 填 `sqlite`
+- **database_name** 填**数据库文件路径**（相对或绝对），如 `./data.db`、`/path/to/app.db`、`C:/data/mydb.db`
+- host、port、username、password 可忽略（会使用默认值，连接时不会用到）
+
+示例（创建 SQLite 数据源）：
+
+```bash
+curl -X POST "http://localhost:8000/api/nl2sql/schema/datasource/create" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"本地SQLite","type":"sqlite","database_name":"./data/sample.db"}'
+```
+
+创建后调用「同步 Schema」「向量化」「Schema Linking」再使用该 `datasource_id` 进行 ED-SQL 对话。
+
 ---
 
 ## 调用示例
