@@ -19,7 +19,7 @@ services:
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
-      interval: 30s
+      interval: 300s
       timeout: 10s
       retries: 3
       start_period: 60s
@@ -40,6 +40,18 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+  # 前端（Vue + Vite），将 /api 代理到 ed-sql。详见 docs/FRONTEND_DEPLOYMENT.md
+  ed-sql-frontend:
+    build: ./frontend
+    image: ed-sql-frontend:latest
+    container_name: ed-sql-frontend
+    ports:
+      - "3001:80"
+    depends_on:
+      - ed-sql
+    networks:
+      - ed-sql-network
 
 networks:
   ed-sql-network:

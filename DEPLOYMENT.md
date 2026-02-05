@@ -181,15 +181,14 @@ logging:
 
 ### 6.4 前端部署
 
-前端为 Vue + Vite，需单独构建并部署：
+前端为 Vue + Vite，需单独构建并部署。**详细步骤见 [前端部署教程](docs/FRONTEND_DEPLOYMENT.md)**，包括：
 
-```bash
-cd frontend
-npm install
-npm run build
-```
+- 本地构建：`cd frontend && npm install && npm run build`
+- Nginx 静态部署 + `/api` 反向代理到后端
+- 可选：Docker 部署前端
+- CORS、HTTPS、常见问题排查
 
-将 `dist/` 部署到 Nginx 或其他静态服务器，并将 `/api` 代理到后端 `http://ed-sql-host:8000`。
+简要步骤：将 `frontend/dist/` 部署到 Nginx 根目录，配置 `location /api` 代理到 `http://ed-sql-host:8000`。
 
 ---
 
