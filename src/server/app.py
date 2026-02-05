@@ -30,6 +30,11 @@ app = FastAPI(
 )
 
 
+@app.get("/health")
+def health_check():
+    """健康检查端点，供 Docker / 负载均衡使用"""
+    return {"status": "ok"}
+
 # Add CORS middleware
 # It's recommended to load the allowed origins from an environment variable
 # for better security and flexibility across different environments.
