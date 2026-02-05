@@ -1369,15 +1369,23 @@ onMounted(() => {
 })
 </script>
 
-<style scoped>
+<style lang="scss" scoped>
+/* ========================================
+   数据源管理 - ChatGPT 风格白色主题
+   ======================================== */
 .datasource-container {
   height: 100%;
   display: flex;
   flex-direction: column;
+  background: var(--bg-primary);
 }
 
 .toolbar {
   flex-shrink: 0;
+  
+  .text-lg {
+    color: var(--text-title);
+  }
 }
 
 .main-tabs {
@@ -1399,16 +1407,19 @@ onMounted(() => {
   margin-bottom: 16px;
 }
 
+/* ========================================
+   数据源卡片列表
+   ======================================== */
 .data-source-list.full-width {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
-  gap: 12px;
+  gap: 16px;
 }
 
 .panel-header {
   padding: 16px;
-  border-bottom: 1px solid #e4e7ed;
-  background: #f5f7fa;
+  border-bottom: 1px solid var(--border-light);
+  background: var(--bg-secondary);
 }
 
 .data-source-list {
@@ -1417,31 +1428,40 @@ onMounted(() => {
   padding: 8px;
 }
 
+/* ========================================
+   数据源卡片
+   ======================================== */
 .data-source-card {
-  padding: 12px;
+  padding: 18px;
   margin-bottom: 8px;
-  border: 1px solid #e4e7ed;
-  border-radius: 6px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-xl);
   cursor: pointer;
-  transition: all 0.2s;
-  background: white;
-}
-
-.data-source-card:hover {
-  border-color: #409eff;
-  box-shadow: 0 2px 8px rgba(64, 158, 255, 0.1);
-}
-
-.data-source-card.active {
-  border-color: #409eff;
-  background: #ecf5ff;
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-sm);
+  
+  &:hover {
+    border-color: var(--brand);
+    box-shadow: var(--shadow-lg);
+    transform: translateY(-2px);
+  }
+  
+  &.active {
+    border-color: var(--brand);
+    background: var(--brand-light);
+  }
+  
+  .font-semibold {
+    color: var(--text-title);
+  }
 }
 
 .card-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 8px;
+  margin-bottom: 12px;
 }
 
 .card-actions {
@@ -1449,48 +1469,51 @@ onMounted(() => {
   line-height: 0;
 }
 
+/* ========================================
+   卡片底部操作栏
+   ======================================== */
 .card-footer {
   display: flex;
   justify-content: flex-end;
   align-items: center;
   gap: 10px;
-  margin: 12px -12px -12px -12px;
-  padding: 12px;
-  border-top: 1px solid #ebeef5;
-  background: #fafbfc;
-  border-radius: 0 0 6px 6px;
+  margin: 16px -18px -18px -18px;
+  padding: 14px 18px;
+  border-top: 1px solid var(--border-light);
+  background: var(--bg-secondary);
+  border-radius: 0 0 var(--radius-xl) var(--radius-xl);
 }
 
 .card-footer :deep(.footer-btn) {
-  font-size: 12px;
-  padding: 6px 14px;
-  border-radius: 6px;
+  font-size: 13px;
+  padding: 8px 16px;
+  border-radius: var(--radius-lg);
   font-weight: 500;
   transition: all 0.2s ease;
 }
 
 .card-footer :deep(.footer-btn-sync) {
-  color: #409eff;
-  border-color: #b3d8ff;
-  background: #ecf5ff;
-}
-
-.card-footer :deep(.footer-btn-sync:hover) {
-  color: #fff;
-  background: #409eff;
-  border-color: #409eff;
+  color: var(--brand);
+  border-color: var(--border-light);
+  background: var(--bg-card);
+  
+  &:hover {
+    color: #fff;
+    background: var(--brand);
+    border-color: var(--brand);
+  }
 }
 
 .card-footer :deep(.footer-btn-vectorize) {
-  color: #67c23a;
-  border-color: #c2e7b0;
-  background: #f0f9eb;
-}
-
-.card-footer :deep(.footer-btn-vectorize:hover) {
-  color: #fff;
-  background: #67c23a;
-  border-color: #67c23a;
+  color: var(--accent-green);
+  border-color: var(--border-light);
+  background: var(--bg-card);
+  
+  &:hover {
+    color: #fff;
+    background: var(--accent-green);
+    border-color: var(--accent-green);
+  }
 }
 
 .card-body {
@@ -1500,22 +1523,32 @@ onMounted(() => {
 .info-item {
   display: flex;
   align-items: center;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
   gap: 8px;
 }
 
 .info-item .label {
-  color: #909399;
+  color: var(--text-muted);
   min-width: 60px;
 }
 
 .info-item .value {
-  color: #303133;
+  color: var(--text-body);
   flex: 1;
 }
 
+/* ========================================
+   内容面板
+   ======================================== */
+.content-panel {
+  background: var(--bg-card);
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--border-light);
+  box-shadow: var(--shadow-sm);
+}
+
 .tab-content {
-  padding: 16px;
+  padding: 20px;
 }
 
 .empty-state {
@@ -1527,5 +1560,64 @@ onMounted(() => {
 
 .sample-management {
   padding: 0;
+}
+
+/* ========================================
+   表格样式覆盖
+   ======================================== */
+:deep(.el-table) {
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  
+  &::before {
+    display: none;
+  }
+  
+  tr {
+    &:hover > td {
+      background: var(--bg-hover) !important;
+    }
+  }
+  
+  th.el-table__cell {
+    background: var(--bg-secondary) !important;
+    border-bottom: 1px solid var(--border-light) !important;
+    color: var(--text-title);
+    font-weight: 600;
+  }
+  
+  td.el-table__cell {
+    border-bottom: 1px solid var(--border-light) !important;
+    color: var(--text-body);
+  }
+  
+  .el-table__row--striped td.el-table__cell {
+    background: var(--bg-tertiary) !important;
+  }
+}
+
+/* ========================================
+   对话框样式
+   ======================================== */
+:deep(.el-dialog) {
+  border-radius: var(--radius-2xl) !important;
+  
+  .el-dialog__header {
+    border-bottom: 1px solid var(--border-light);
+    padding: 20px 24px;
+  }
+  
+  .el-dialog__title {
+    color: var(--text-title);
+    font-weight: 600;
+  }
+  
+  .el-dialog__body {
+    padding: 24px;
+  }
+  
+  .el-form-item__label {
+    color: var(--text-body);
+  }
 }
 </style>

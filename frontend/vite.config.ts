@@ -21,6 +21,7 @@ export default defineConfig({
   },
   server: {
     port: 3001,
+    host: true, // 开发时可通过局域网 IP 访问
     proxy: {
       '/api': {
         target: 'http://localhost:8000',
@@ -28,6 +29,10 @@ export default defineConfig({
         rewrite: (path) => path,
       },
     },
+  },
+  preview: {
+    port: 3001,
+    host: true, // 云服务器上预览时监听 0.0.0.0，允许外网访问
   },
 })
 

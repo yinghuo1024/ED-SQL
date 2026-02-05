@@ -2,7 +2,7 @@
 聊天会话服务 - 增删改查
 """
 from typing import Optional, List
-from sqlmodel import Session, select
+from sqlmodel import select, func
 from src.core.system_database import get_system_db
 from src.models.do import ChatSession
 from src.models.dto.request import ChatSessionCreate, ChatSessionUpdate
@@ -46,6 +46,16 @@ class ChatSessionService:
                 statement = statement.where(ChatSession.user_id == user_id)
             statement = statement.order_by(ChatSession.update_time.desc())
             return list(session.exec(statement).all())
+
+    @staticmethod
+    def count(user_id: Optional[int] = None) -> int:
+        """获取会话总数（可选按 user_id 筛选）"""
+        with get_system_db().get_session() as session:
+            statement = select(func.count(ChatSession.id))
+            if user_id is not None:
+                statement = statement.where(ChatSession.user_id == user_id)
+            result = session.exec(statement).one()
+            return result if result else 0
 
     @staticmethod
     def update(session_id: str, session_update: ChatSessionUpdate) -> Optional[ChatSession]:

@@ -336,6 +336,7 @@ function processEventBuffer(eventBuffer: string, onMessage: (chunk: string) => v
 
 /**
  * 统一的对话请求函数（流式响应）
+ * 首页「运行」跳转对话页后发送首条消息即使用此函数，nl2sql 模式对接 POST /api/nl2sql/chat/stream
  * 根据模式自动选择调用 data_agent 或 nl2sql 接口
  */
 export function sendChatMessageStream(

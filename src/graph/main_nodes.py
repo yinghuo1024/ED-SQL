@@ -149,7 +149,7 @@ async def coordinator(
     
     logger.info(f"调用 schema_linker_tool 构建初始模式信息")
     _write_stream_content("<think>")
-    _write_stream_content(f"调用 schema_linker_tool 构建初始模式信息, 检索到 {len(schema_candidates)} 个候选模式")
+    _write_stream_content(f"调用 schema_linker_tool 构建初始模式信息, 检索到 {len(schema_candidates)} 个候选模式\n")
     
     tool_call_history.append({
         "tool_name": "schema_linker_tool",
@@ -180,7 +180,7 @@ async def coordinator(
     state_updates["usage"] = updated_usage
     
     logger.info(f"调用 sql_generator_tool 生成初始SQL")
-    _write_stream_content(f"调用 sql_generator_tool, 生成初始SQL")
+    _write_stream_content(f"调用 sql_generator_tool, 生成初始SQL\n")
     tool_call_history.append({
         "tool_name": "sql_generator_tool",
         "tool_args": {
@@ -323,7 +323,7 @@ async def execute_tools_node(
                     "tool_args": tool_args,
                     "result": schema_candidates,
                 })
-                _write_stream_content(f"调用 schema_linker_tool完成, 结果：{schema_update_message}")
+                _write_stream_content(f"\n调用 schema_linker_tool完成, 结果：{schema_update_message}")
                 tool_messages.append(ToolMessage(
                     content=schema_update_message,
                     tool_call_id=tool_call_id,
@@ -370,7 +370,7 @@ async def execute_tools_node(
                 else:
                     response_content = f"SQL 生成完成: {generated_sql[-1] if generated_sql else '无'}"
                 
-                _write_stream_content(f"调用 sql_generator_tool 完成, 结果: {response_content}")
+                _write_stream_content(f"\n调用 sql_generator_tool 完成, 结果: {response_content}")
                 tool_messages.append(ToolMessage(
                     content=response_content,
                     tool_call_id=tool_call_id,
@@ -384,7 +384,7 @@ async def execute_tools_node(
                     "tool_args": tool_args,
                     "result": result,
                 })
-                _write_stream_content(f"调用 explore_column_values 完成, 结果: {result}")
+                _write_stream_content(f"\n调用 explore_column_values 完成, 结果: {result}")
 
                 tool_messages.append(ToolMessage(
                     content=str(result),
