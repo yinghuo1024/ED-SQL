@@ -14,7 +14,6 @@ services:
       - "8000:8000"
     volumes:
       - ./conf.yaml:/app/conf.yaml:ro
-      - ./data:/app/data:ro
     env_file:
       - .env
     restart: unless-stopped
@@ -32,7 +31,7 @@ services:
       resources:
         limits:
           cpus: '2'
-          memory: 4G
+          memory: 1G
         reservations:
           cpus: '0.5'
           memory: 1G

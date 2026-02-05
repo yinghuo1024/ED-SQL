@@ -13,11 +13,6 @@ ENV PYTHONUNBUFFERED=1 \
     UV_HTTP_RETRIES=5 \
     UV_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
 
-# 安装系统依赖（如果需要）
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    gcc \
-    && rm -rf /var/lib/apt/lists/*
-
 # 安装uv（用于依赖管理，使用阿里云镜像）
 RUN pip install -i https://mirrors.aliyun.com/pypi/simple/ uv
 
