@@ -1,31 +1,61 @@
 # ED-SQL Docker 部署指南
 
-本文档介绍如何使用 Docker 将 **ED-SQL（Execution-Driven NL2SQL）** 项目部署到服务器。
+本文档介绍如何使用 Docker 将 **ED-SQL（Execution-Driven NL2SQL）** 部署到服务器，包括**仅后端**与**前后端一起**两种方式。
 
-MySQL、Milvus、Neo4j 等依赖服务需在宿主机单独部署，容器通过 `host.docker.internal` 访问宿主机上的服务。
+**依赖说明**：MySQL、Milvus、Neo4j 等需在宿主机单独部署，容器通过 `host.docker.internal` 访问宿主机服务。
+
+---
+
+## 部署架构
+
+```
+                     ┌─────────────────────────────────────────┐
+                     │              宿主机                       │
+ 浏览器 ────────────►│  前端容器 (ed-sql-frontend) :3001        │
+                     │    └─ /api 代理到 ed-sql                 │
+                     │  后端容器 (ed-sql) :8000                  │
+                     │    └─ host.docker.internal               │
+                     │         ├─ MySQL (系统库 + 业务库)        │
+                     │         ├─ Milvus (向量检索)              │
+                     │         └─ Neo4j (可选，图检索)           │
+                     └─────────────────────────────────────────┘
+```
+
+| 服务 | 容器名 | 端口映射 | 说明 |
+|------|--------|----------|------|
+| 后端 | ed-sql | 8000:8000 | FastAPI，提供 `/api`、`/health`、`/docs` |
+| 前端 | ed-sql-frontend | 3001:80 | Vue + Nginx，页面请求 `/api` 时转发到后端 |
+
+- **仅部署后端**：只启动 `ed-sql`，通过 `http://服务器:8000/docs` 使用 API。
+- **前后端一起**：启动 `ed-sql` + `ed-sql-frontend`，通过 `http://服务器:3001` 使用 Web 界面。
+
+---
 
 ## 前置要求
 
-- Docker 和 Docker Compose
-- 服务器：Linux（推荐 Ubuntu 20.04+ 或 CentOS 7+）
-- 宿主机已部署：MySQL、Milvus、Neo4j（按需）
+- **Docker** 与 **Docker Compose**（V2 推荐：`docker compose`；V1 使用 `docker-compose`）
+- **服务器**：Linux（推荐 Ubuntu 20.04+、CentOS 7+）
+- **宿主机已部署**：MySQL（系统库 + 业务库）、Milvus（按需）、Neo4j（按需）
 
 ---
 
 ## 1. 准备环境
 
-确保已安装 Docker 和 Docker Compose：
+确认 Docker 已安装：
 
 ```bash
 docker --version
-docker-compose --version
+docker compose version
+# 或旧版： docker-compose --version
 ```
 
-参考 [Docker 官方文档](https://docs.docker.com/get-docker/) 安装。
+安装参考：[Docker 官方文档](https://docs.docker.com/get-docker/)。
 
 ---
 
 ## 2. 配置文件
+
+部署前需在项目根目录准备 `.env` 和 `conf.yaml`。
 
 ### 2.1 复制并编辑 `.env`
 
@@ -34,7 +64,7 @@ cp .env.example .env
 # 编辑 .env，填写 API Key 和数据库连接
 ```
 
-**必填项**（与 `conf.yaml` 中的 `$XXX__api_key` 对应）：
+**LLM / 嵌入 / 重排 API Key**（与 `conf.yaml` 中 `$XXX__api_key` 对应）：
 
 ```bash
 BASIC_MODEL__api_key=your-key
@@ -44,31 +74,31 @@ EMBEDDING_MODEL__api_key=your-key
 RERANKING_MODEL__api_key=your-key
 ```
 
-**数据库与外部服务**（宿主机上的服务需用 `host.docker.internal` 作为主机名）：
+**数据库与外部服务**（容器访问宿主机时，主机名使用 `host.docker.internal`）：
 
 ```bash
 # 系统库（数据源、Schema 等元数据）
-# 注意：容器访问宿主机 MySQL 时，将 127.0.0.1 改为 host.docker.internal
-DATABASE_URI=mysql+pymysql://root:123456@host.docker.internal:3306/data_agent
+DATABASE_URI=mysql+pymysql://root:密码@host.docker.internal:3306/data_agent
 DATABASE_NAME=data_agent
 
-# CORS（前端地址，多个用逗号分隔）
-ALLOWED_ORIGINS=http://localhost:3001,http://localhost:8000
+# CORS：前端访问来源，多个用逗号分隔（部署前端时必配）
+ALLOWED_ORIGINS=http://localhost:3001,http://你的服务器IP或域名
 
 # Milvus（Schema 向量检索）
 MILVUS_URI=http://host.docker.internal:19530
 
-# Neo4j（可选，Schema 图检索）
+# Neo4j（可选）
 NEO4J_URI=bolt://host.docker.internal:7687
 NEO4J_USER=neo4j
-NEO4J_PASSWORD=12345678
+NEO4J_PASSWORD=你的密码
 ```
 
-> **说明**：`host.docker.internal` 会解析为宿主机地址。docker-compose 已配置 `host-gateway`，Windows / macOS / Linux 均支持。
+更多项（连接池、Milvus 集合与嵌入模型等）见项目根目录 **`.env.example`**。  
+> `host.docker.internal` 会解析为宿主机地址；当前 `docker-compose.yml` 已配置 `host-gateway`，Linux / macOS / Windows 均支持。
 
 ### 2.2 配置 `conf.yaml`
 
-项目根目录需有 `conf.yaml`，配置 LLM 的 base_url、model、api_key 等。API Key 建议用环境变量：
+项目根目录需有 `conf.yaml`，配置 LLM 的 base_url、model、api_key 等。API Key 建议用环境变量占位符：
 
 ```yaml
 BASIC_MODEL:
@@ -89,6 +119,7 @@ CODE_MODEL:
   api_key: $CODE_MODEL__api_key
   max_retries: 3
 
+# 若 Neo4j 在宿主机，uri 可写为 bolt://host.docker.internal:7687，或由 .env 覆盖
 NEO4J:
   uri: bolt://localhost:7687
   user: neo4j
@@ -99,52 +130,88 @@ NEO4J:
 
 ## 3. 构建与启动
 
+在项目根目录（含 `docker-compose.yml` 的目录）执行。
+
+### 3.1 前后端一起构建并启动（推荐）
+
 ```bash
-docker-compose build
-docker-compose up -d
+docker compose build
+docker compose up -d
 ```
 
-### 查看状态与日志
+会构建并启动 **ed-sql**（后端）和 **ed-sql-frontend**（前端）。
+
+### 3.2 仅后端
+
+若只需 API、不需要 Web 界面：
 
 ```bash
-docker-compose ps
-docker-compose logs -f ed-sql
+docker compose build ed-sql
+docker compose up -d ed-sql
+```
+
+如需临时去掉前端，可在 `docker-compose.yml` 中注释掉 `ed-sql-frontend` 整个 service 块。
+
+### 3.3 仅前端（后端已运行）
+
+后端已在本机或其它地方运行时，可只构建并启动前端：
+
+```bash
+docker compose build ed-sql-frontend
+docker compose up -d ed-sql-frontend
+```
+
+此时需确保前端容器能访问后端（同机默认通过服务名 `ed-sql`；若后端在宿主机，需修改 `frontend/nginx.conf` 中 `proxy_pass` 为 `http://host.docker.internal:8000` 并重建前端镜像）。
+
+### 3.4 查看状态与日志
+
+```bash
+docker compose ps
+docker compose logs -f ed-sql          # 后端
+docker compose logs -f ed-sql-frontend  # 前端
 ```
 
 ---
 
 ## 4. 验证部署
 
-```bash
-# 健康检查
-curl http://localhost:8000/health
+| 项目 | 地址 | 说明 |
+|------|------|------|
+| 后端健康检查 | `http://服务器:8000/health` | 应返回正常状态 |
+| 后端 API 文档 | `http://服务器:8000/docs` | Swagger UI |
+| 前端页面 | `http://服务器:3001` | 仅当前端服务已启动时 |
 
-# API 文档
-# 浏览器访问 http://your-server-ip:8000/docs
+```bash
+curl http://localhost:8000/health
 ```
+
+若部署了前端，在浏览器打开 `http://服务器IP:3001`，并确认 `.env` 中 `ALLOWED_ORIGINS` 包含该访问地址（如 `http://服务器IP:3001`），否则会出现 CORS 错误。
 
 ---
 
 ## 5. 常用管理命令
 
 ```bash
-# 停止
-docker-compose stop
+# 停止所有服务
+docker compose stop
+
+# 停止并删除容器（不删镜像）
+docker compose down
 
 # 重启
-docker-compose restart
-
-# 停止并删除容器
-docker-compose down
+docker compose restart
+# 或只重启某一服务
+docker compose restart ed-sql
 
 # 查看日志
-docker-compose logs -f ed-sql
+docker compose logs -f ed-sql
+docker compose logs -f ed-sql-frontend
 
 # 进入容器
-docker-compose exec ed-sql bash
+docker compose exec ed-sql bash
 
-# 资源使用
-docker stats ed-sql
+# 资源占用
+docker stats ed-sql ed-sql-frontend
 ```
 
 ---
@@ -153,19 +220,25 @@ docker stats ed-sql
 
 ### 6.1 资源限制
 
-已在 `docker-compose.yml` 中配置，可按需调整：
+当前 `docker-compose.yml` 中后端已配置资源限制，可按需调整：
 
 ```yaml
+# ed-sql 服务下
 deploy:
   resources:
     limits:
       cpus: '2'
-      memory: 4G
+      memory: 1G
+    reservations:
+      cpus: '0.5'
+      memory: 1G
 ```
+
+内存不足时可适当提高 `memory`（如 `2G`、`4G`）。
 
 ### 6.2 日志轮转
 
-已配置 JSON 日志驱动，限制单文件 10MB、保留 3 个：
+后端已配置 JSON 日志驱动，单文件 10MB、保留 3 个：
 
 ```yaml
 logging:
@@ -177,59 +250,60 @@ logging:
 
 ### 6.3 敏感信息
 
-建议用 Docker Secrets 或外部密钥管理，避免将 API Key 写入 `.env` 并提交到仓库。
+勿将 `.env` 提交到仓库。生产环境建议使用 Docker Secrets 或外部密钥管理存放 API Key。
 
-### 6.4 前端部署
+### 6.4 前端单独部署（非 Docker）
 
-前端为 Vue + Vite，需单独构建并部署。**详细步骤见 [前端部署教程](docs/FRONTEND_DEPLOYMENT.md)**，包括：
+若希望前端用 Nginx 直接部署在宿主机而非容器内，请参考 **[前端部署教程](docs/FRONTEND_DEPLOYMENT.md)**，包括：
 
 - 本地构建：`cd frontend && npm install && npm run build`
-- Nginx 静态部署 + `/api` 反向代理到后端
-- 可选：Docker 部署前端
-- CORS、HTTPS、常见问题排查
-
-简要步骤：将 `frontend/dist/` 部署到 Nginx 根目录，配置 `location /api` 代理到 `http://ed-sql-host:8000`。
+- 将 `frontend/dist/` 放到 Nginx 根目录，并配置 `location /api` 反向代理到 `http://后端地址:8000`
+- CORS、HTTPS、常见问题
 
 ---
 
 ## 7. 故障排查
 
-### 检查服务状态
+### 7.1 检查服务状态
 
 ```bash
-docker-compose ps
-docker-compose logs --tail=100 ed-sql
+docker compose ps
+docker compose logs --tail=100 ed-sql
+docker compose logs --tail=100 ed-sql-frontend
 ```
 
-### 常见问题
+### 7.2 常见问题
 
-1. **端口被占用**
+1. **端口被占用**  
+   修改 `docker-compose.yml` 中对应服务的 `ports`，例如后端改为 `"8001:8000"`。
+
+2. **容器启动失败**  
    ```bash
-   # 修改 docker-compose.yml 端口映射
-   ports:
-     - "8001:8000"
+   docker compose logs ed-sql
+   docker compose build --no-cache ed-sql
+   docker compose up -d ed-sql
    ```
 
-2. **容器启动失败**
-   ```bash
-   docker-compose logs ed-sql
-   docker-compose build --no-cache
-   docker-compose up -d
-   ```
+3. **数据库 / Milvus / Neo4j 连接失败**  
+   - 确认 `.env` 中 `DATABASE_URI`、`MILVUS_URI`、`NEO4J_URI` 在容器内使用 `host.docker.internal`。  
+   - 确认宿主机上 MySQL、Milvus、Neo4j 已启动且监听 `0.0.0.0`（非仅 127.0.0.1）。
 
-3. **数据库连接失败**
-   - 检查 `.env` 中 `DATABASE_URI`、`NEO4J_URI`、`MILVUS_URI` 是否使用 `host.docker.internal`
-   - 确认宿主机上的 MySQL、Milvus、Neo4j 已启动且监听 `0.0.0.0`（非仅 127.0.0.1）
+4. **API Key 未生效**  
+   - 确认 `conf.yaml` 中使用 `$BASIC_MODEL__api_key` 等占位符。  
+   - 确认 `.env` 中已设置对应变量且无多余空格。
 
-4. **API Key 未生效**
-   - 确认 `conf.yaml` 使用 `$BASIC_MODEL__api_key` 等占位符
-   - 确认 `.env` 中已设置对应变量
+5. **前端访问报 CORS**  
+   - 在 `.env` 中把前端访问的完整来源加入 `ALLOWED_ORIGINS`（如 `http://服务器IP:3001`），重启后端。
 
-5. **内存不足**
+6. **前端页面 502 或 /api 不可用**  
+   - 确认后端 `ed-sql` 已启动：`docker compose ps`。  
+   - 若前端容器与后端不在同一 Docker 网络，需修改 `frontend/nginx.conf` 中 `proxy_pass` 为实际后端地址并重新构建前端镜像。
+
+7. **内存不足**  
    ```bash
    docker stats ed-sql
-   # 适当增加 deploy.resources.limits.memory
-   ```
+   ```  
+   适当增大 `deploy.resources.limits.memory`。
 
 ---
 
@@ -247,7 +321,7 @@ docker-compose logs --tail=100 ed-sql
 | POST | `/api/nl2sql/schema/vectorize/{datasource_id}` | Schema 向量化 |
 | POST | `/api/nl2sql/schema/excel` | Excel 导入表结构 |
 
-更多接口见 Swagger UI：`http://localhost:8000/docs`。
+更多接口见 Swagger UI：`http://服务器:8000/docs`。
 
 ---
 
@@ -255,8 +329,15 @@ docker-compose logs --tail=100 ed-sql
 
 ```bash
 git pull
-docker-compose build
-docker-compose up -d
+docker compose build
+docker compose up -d
+```
+
+仅更新某一服务时可指定服务名：
+
+```bash
+docker compose build ed-sql
+docker compose up -d ed-sql
 ```
 
 ---
@@ -264,7 +345,7 @@ docker-compose up -d
 ## 10. 备份与恢复
 
 ```bash
-# 备份配置
+# 备份配置与编排
 tar -czf config-backup-$(date +%Y%m%d).tar.gz conf.yaml .env docker-compose.yml
 ```
 
@@ -272,8 +353,7 @@ tar -czf config-backup-$(date +%Y%m%d).tar.gz conf.yaml .env docker-compose.yml
 
 ## 11. 安全建议
 
-- 不要将 `.env` 提交到代码仓库
-- 定期更新镜像与依赖
-- 配置防火墙，限制 8000 端口访问
-- 使用 HTTPS（通过 Nginx 等反向代理）
-- 视情况增加 API 限流
+- 不要将 `.env` 提交到代码仓库。
+- 定期更新镜像与依赖。
+- 使用防火墙限制 8000、3001 端口访问范围。
+- 生产环境建议通过 Nginx 等反向代理提供 HTTPS，并视情况增加 API 限流。

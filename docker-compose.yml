@@ -1,6 +1,4 @@
-version: '3.8'
-
-# ED-SQL 后端部署
+# ED-SQL 后端 + 前端部署
 # MySQL、Milvus、Neo4j 等由宿主机单独部署，容器通过 host.docker.internal 访问
 
 services:

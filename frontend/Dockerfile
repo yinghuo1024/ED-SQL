@@ -6,6 +6,7 @@ COPY package.json package-lock.json* ./
 RUN npm ci
 
 COPY . .
+# build 仅执行 vite build（vue-tsc 与新版 TS 在容器内不兼容，本地需类型检查可执行 npm run build:check）
 RUN npm run build
 
 # 运行阶段：Nginx 托管静态文件
