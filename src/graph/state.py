@@ -18,11 +18,19 @@ class Token(BaseModel):
     role: TokenRole = Field(description="分词角色")
     weight: float = Field(description="分词权重")
 
+class SimpleToken(BaseModel):
+    text: str = Field(description="分词文本", alias="token")
+    role: str = Field(description="分词角色：key | condition | auxiliary")
+
 class Tokens(BaseModel):
     """
     分词列表
     """
     tokens: List[Token] = Field(description="分词列表")
+
+class RewriteAndTokeizeResult(BaseModel):
+    rewritten_query: str = Field(..., description="重写后的查询")
+    tokens: List[SimpleToken] = Field(default_factory=list, description="分词结果")
 
 class ValidationResult(BaseModel):
     """
