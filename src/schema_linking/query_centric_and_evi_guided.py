@@ -12,10 +12,8 @@ Evidence-guided Retrieval for Exploratory Schema Linking
 from typing import Any, Dict, List, Tuple
 
 from src.core.llms import get_llm_by_type
-from src.core.embedding import get_embedding_model
-from src.core.rerank import get_rerank_model
 from src.prompts.template import apply_system_prompt_template
-from src.graph.state import RewriteAndTokeizeResult, SimpleToken, Token, NL2SQLState, Usage
+from src.graph.state import RewriteAndTokeizeResult, NL2SQLState, Usage
 from src.service.datasource_service import DataSourceService
 from src.service.schema_retrieval_service import SchemaRetrievalService
 
@@ -29,21 +27,22 @@ class QueryCentricAndEviGuidedSchemaLinking():
     def __init__(self, datasource_id: int | None = None):
         self.datasource_id = datasource_id
         self.retrieval_service = SchemaRetrievalService()
-        self.embedding_service = get_embedding_model()
         self.dense_top_k = 20
         self.sparse_top_k = 10
         self.weight_dict = {
+            "dense": 0.5,
+            "sparse": 0.5,
             "key": 0.9,
             "condition": 0.5,
             "auxiliary": 0.2,
         }
 
-    async def query_rewriting_and_tokenize(self, query: str) -> (RewriteAndTokeizeResult, Usage):
+    async def query_rewriting_and_tokenize(self, query: str) -> Tuple[RewriteAndTokeizeResult, Usage]:
         """
             使用 LLM 对问题进行重写和分词
         """
         if not query or not query.strip():
-            return RewriteAndTokeizeResult(rewritten_query="", tokens=[])
+            return RewriteAndTokeizeResult(rewritten_query="", tokens=[]), Usage()
 
         llm = get_llm_by_type("basic")
         structured_llm = llm.with_structured_output(RewriteAndTokeizeResult, method="function_calling")
@@ -60,7 +59,7 @@ class QueryCentricAndEviGuidedSchemaLinking():
         usage = extract_usage_from_response(response)
         return response, usage
 
-    async def dense_semantic_retrieval(self, rewritten_query: str) -> List[Dict[str, Any]]:
+    async def dense_semantic_retrieval(self, rewritten_query: str) -> List[Dict]:
         """
             稠密检索
             - 根据重写后的查询进行稠密检索
@@ -75,11 +74,12 @@ class QueryCentricAndEviGuidedSchemaLinking():
         )
         return candidates
 
-    async def sparse_evidence_matching(self, tokens: List[str]) -> List[Dict[str, Any]]:
+    async def sparse_evidence_matching(self, tokens: List[str]) -> Dict[str, List[Dict[str, Any]]]:
+        """基于分词在 schema 中做稀疏检索，返回 token -> 候选列表 的映射。"""
         if not tokens:
             return {}
-        
-        sparse_candidates = {}
+
+        sparse_candidates: Dict[str, List[Dict[str, Any]]] = {}
         for token in tokens:
             candidates = self.retrieval_service.search_schema_from_sparse(
                 datasource_id=self.datasource_id, 
@@ -90,180 +90,63 @@ class QueryCentricAndEviGuidedSchemaLinking():
         
         return sparse_candidates
 
-    async def evidence_guided_fusion_and_ranking(
+    def role_aware_hybrid_scoring_and_ranking(
         self,
-        tokens: List[SimpleToken],
+        tokens: List[Any],
         dense_candidates: List[Dict[str, Any]],
-        sparse_candidates: List[Dict[str, Any]],
+        sparse_candidates: Dict[str, List[Dict[str, Any]]],
     ) -> List[Dict[str, Any]]:
-        pass
-
-    def role_aware_hybrid_scoring(
-        self, 
-        tokens: List[Token], 
-        dense_candidates: Dict[str, List[Dict[str, Any]]], 
-        sparse_candidates: Dict[str, List[Dict[str, Any]]]
-    ) -> Dict[str, List[Dict[str, Any]]]:
         """
-            角色感知混合评分
-            - 根据token.role决定评分策略：
-                - VALUE/SCHEMA：稀疏 + 稠密加权
-            - 对每个候选列生成一条对齐证据
-            - 不在此阶段做合并或裁剪
+        角色感知混合评分
+        - 根据 token.role（key/condition/auxiliary）决定稀疏权重
+        - 稠密与稀疏分数加权后合并、重排序
         """
-        all_candidates = {}
-        
-        # 遍历每个 token 的候选结果
-        for token in tokens:
-            token_text = token.text
-            dense_list = dense_candidates.get(token_text, [])
-            sparse_list = sparse_candidates.get(token_text, [])
-            
-            # 创建候选 ID 到候选对象的映射，用于合并相同 ID 的候选
-            candidate_map = {}
-            
-            # 处理稠密检索的候选（权重 0.5）
-            for dense in dense_list:
-                candidate_id = dense.get("id")
-                if candidate_id is None:
-                    continue
-                
-                dense_score = dense.get("score", 0.0) * 0.5
-                
-                if candidate_id not in candidate_map:
-                    candidate_map[candidate_id] = dense.copy()
-                    candidate_map[candidate_id]["score"] = dense_score
-                else:
-                    # 如果已存在，累加分数
-                    candidate_map[candidate_id]["score"] = candidate_map[candidate_id].get("score", 0.0) + dense_score
-            
-            # 处理稀疏检索的候选（权重 0.5）
-            for sparse in sparse_list:
-                candidate_id = sparse.get("id")
-                if candidate_id is None:
-                    continue
-                
-                sparse_score = sparse.get("score", 0.0) * 0.5
-                sample_type = sparse.get("sample_type")
-                
-                if candidate_id not in candidate_map:
-                    candidate_map[candidate_id] = sparse.copy()
-                    candidate_map[candidate_id]["score"] = sparse_score
-                    # 确保 samples 是列表类型
-                    sparse_samples = sparse.get("samples")
-                    if sparse_samples is None:
-                        candidate_map[candidate_id]["samples"] = []
-                    elif isinstance(sparse_samples, list):
-                        candidate_map[candidate_id]["samples"] = sparse_samples.copy()
-                    else:
-                        candidate_map[candidate_id]["samples"] = [sparse_samples]
-                else:
-                    # 如果已存在，累加分数
-                    candidate_map[candidate_id]["score"] = candidate_map[candidate_id].get("score", 0.0) + sparse_score
-                    
-                    # 如果是非列类型的候选，补充 samples
-                    if sample_type != "column":
-                        sample_value = sparse.get("value")
-                        if sample_value is not None:
-                            if "samples" not in candidate_map[candidate_id]:
-                                candidate_map[candidate_id]["samples"] = []
-                            candidate_map[candidate_id]["samples"].append(sample_value)
+        all_candidates: Dict[str, Dict[str, Any]] = {}
 
-            # 将所有候选添加到结果列表
-            all_candidates[token.text] = list(candidate_map.values())
-        
-        return all_candidates
+        for candidate in dense_candidates:
+            c = {**candidate, "score": candidate.get("score", 0.0) * self.weight_dict["dense"]}
+            all_candidates[c.get("id")] = c
 
-    def evidence_aggregration(self, tokens: List[Token], evidences: Dict[str, List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
-        """
-            证据聚合
-            - 根据分词结果进行证据聚合
-            - 将多个 token 命中同一列的结果合并为一个 Column 节点
-            - samples 会自动去重
-        """
-        all_evidences = {}
-        weight_dict = {token.text: token.weight for token in tokens}
-
-        # 将多个 token 命中同一列的结果合并为一个 Column 节点。
-        for token_text, candidates in evidences.items():
-            token_weight = weight_dict.get(token_text, 0.0)
+        for token_text, candidates in sparse_candidates.items():
+            token_role = next(
+                (getattr(t, "role", "auxiliary") for t in tokens if getattr(t, "text", None) == token_text),
+                "auxiliary",
+            )
+            if isinstance(token_role, str):
+                token_weight = self.weight_dict.get(token_role, self.weight_dict["auxiliary"])
+            else:
+                token_weight = self.weight_dict.get(getattr(token_role, "value", token_role), self.weight_dict["auxiliary"])
             for candidate in candidates:
-                column_id = candidate.get("id")
-                # 确保 samples 是列表类型
-                candidate_samples = candidate.get("samples")
-                if candidate_samples is None:
-                    candidate_samples = []
-                elif not isinstance(candidate_samples, list):
-                    candidate_samples = [candidate_samples]
+                candidate_id = candidate.get("id")
+                if candidate_id is None:
+                    continue
                 
-                if column_id not in all_evidences:
-                    all_evidences[column_id] = {
-                        "column_id": column_id,
-                        "table_name": candidate.get("table_name"),
-                        "column_name": candidate.get("column_name"),
-                        "table_name_cn": candidate.get("table_name_cn"),
-                        "column_name_cn": candidate.get("column_name_cn"),
-                        "table_comment": candidate.get("table_comment"),
-                        "column_comment": candidate.get("column_comment"),
-                        "score": candidate.get("score") * token_weight,
-                        "samples": candidate_samples.copy() if candidate_samples else [],
-                    }
+                sparse_score = candidate.get("score", 0.0) * token_weight * self.weight_dict["sparse"]
+                sample_type = candidate.get("sample_type")
+                
+                if candidate_id not in all_candidates:
+                    entry = candidate.copy()
+                    entry["score"] = sparse_score
+                    sparse_samples = candidate.get("samples")
+                    if sparse_samples is None:
+                        entry["samples"] = []
+                    elif isinstance(sparse_samples, list):
+                        entry["samples"] = sparse_samples.copy()
+                    else:
+                        entry["samples"] = [sparse_samples]
+                    all_candidates[candidate_id] = entry
                 else:
-                    all_evidences[column_id]["score"] += candidate.get("score") * token_weight
-                    # 合并 samples 并去重（保持顺序）
-                    existing_samples = all_evidences[column_id]["samples"]
-                    if not isinstance(existing_samples, list):
-                        existing_samples = []
-                        all_evidences[column_id]["samples"] = existing_samples
-                    # 合并列表并使用 dict.fromkeys() 去重并保持顺序
-                    combined_samples = existing_samples + candidate_samples
-                    all_evidences[column_id]["samples"] = list(dict.fromkeys(combined_samples))
+                    all_candidates[candidate_id]["score"] = (
+                        all_candidates[candidate_id].get("score", 0.0) + sparse_score
+                    )
+                    if sample_type != "column":
+                        sample_value = candidate.get("value")
+                        if sample_value is not None:
+                            if "samples" not in all_candidates[candidate_id]:
+                                all_candidates[candidate_id]["samples"] = []
+                            all_candidates[candidate_id]["samples"].append(sample_value)
 
-        # 根据分数降序排序
-        all_evidences = sorted(list(all_evidences.values()), key=lambda x: x["score"], reverse=True)
-
-        return all_evidences[:self.top_k]
-
-    def structure_aware_reranking(self, query: str, candidates: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        """
-            结构感知重排序
-            - 将每个候选（表.列 + 注释）转为文本，用 rerank 按与 query 的相关性重排
-            - 返回按 rerank 分数降序排列的候选列表，并更新每项的 score
-        """
-        if not candidates:
-            return []
-
-        candidate_str_list = []
-        for candidate in candidates:
-            table_name = candidate.get("table_name") or ""
-            column_name = candidate.get("column_name") or ""
-            table_name_cn = candidate.get("table_name_cn") or ""
-            column_name_cn = candidate.get("column_name_cn") or ""
-            table_comment = candidate.get("table_comment") or ""
-            column_comment = candidate.get("column_comment") or ""
-            samples = candidate.get("samples") or []
-            parts = [f"{table_name}.{column_name}"]
-            if table_name_cn or column_name_cn:
-                parts.append(f"({table_name_cn}.{column_name_cn})")
-            if table_comment or column_comment:
-                parts.append(str(table_comment or column_comment))
-            if samples:
-                sample_str = " ".join(str(s) for s in samples[:5])
-                if sample_str:
-                    parts.append(sample_str)
-            candidate_str_list.append(" ".join(parts).strip())
-
-        # rerank 返回 List[Tuple[int, float]]，按分数降序
-        rerank_results: List[Tuple[int, float]] = self.rerank.rerank(query, candidate_str_list)
-        reranked_candidates = []
-        for idx, score in rerank_results:
-            item = dict(candidates[idx])
-            item["score"] = score
-            reranked_candidates.append(item)
-        
-        # 根据socre降序排序
-        reranked_candidates.sort(key=lambda x: x["score"], reverse=True)
-        return reranked_candidates
+        return sorted(all_candidates.values(), key=lambda x: x.get("score", 0.0), reverse=True)
 
     def merge_schema_candidates(self, old_schema_candidates: List[Dict[str, Any]], new_schema_candidates: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """
@@ -272,18 +155,22 @@ class QueryCentricAndEviGuidedSchemaLinking():
             - 去重：如果存在相同的表名、列名，则将samples进行合并；如果不存在，则直接插入
         """
         if not old_schema_candidates:
-            return new_schema_candidates
-        old_schema_candidates_dict = {candidate["table_name"] + "." + candidate["column_name"]: candidate for candidate in old_schema_candidates}
-        for new_candidate in new_schema_candidates:
+            return new_schema_candidates or []
+        old_schema_candidates_dict = {
+            c["table_name"] + "." + c["column_name"]: dict(c) for c in old_schema_candidates
+        }
+        for new_candidate in new_schema_candidates or []:
             key = new_candidate["table_name"] + "." + new_candidate["column_name"]
+            new_samples = new_candidate.get("samples") or []
             if key in old_schema_candidates_dict:
-                old_schema_candidates_dict[key]["samples"] += new_candidate["samples"]
-                old_schema_candidates_dict[key]["samples"] = list(set(old_schema_candidates_dict[key]["samples"]))
+                old_samples = old_schema_candidates_dict[key].get("samples") or []
+                merged = old_samples + (new_samples if isinstance(new_samples, list) else [new_samples])
+                old_schema_candidates_dict[key]["samples"] = list(dict.fromkeys(merged))
             else:
-                old_schema_candidates_dict[key] = new_candidate
+                old_schema_candidates_dict[key] = dict(new_candidate)
         return list(old_schema_candidates_dict.values())
 
-    def get_added_columns_message(
+    def _get_added_columns_message(
         self,
         old_schema_candidates: List[Dict[str, Any]],
         new_schema_candidates: List[Dict[str, Any]],
@@ -310,38 +197,19 @@ class QueryCentricAndEviGuidedSchemaLinking():
         new_schema_candidates: List[Dict[str, Any]],
     ) -> str:
         """
-            获取新增列的描述信息
-            - 根据旧模式和新模式，返回新增列的描述信息
+        根据旧模式与新模式生成更新说明（含新增列描述）。
         """
+        n_new = len(new_schema_candidates or [])
+        if not new_schema_candidates:
+            return "模式链接完成，但未检索到候选模式。请检查数据源配置或问题描述。"
+        base = f"模式链接完成，检索到 {n_new} 个候选模式。"
         if not old_schema_candidates:
-            return ""
-        old_keys = {c["table_name"] + "." + c["column_name"] for c in old_schema_candidates}
-        added = [
-            c["table_name"] + "." + c["column_name"]
-            for c in new_schema_candidates
-            if (c["table_name"] + "." + c["column_name"]) not in old_keys
-        ]
-        if not added:
-            return ""
-
-        added_msg = self.get_added_columns_message(old_schema_candidates, new_schema_candidates)
-        if len(old_schema_candidates) == 0 and len(new_schema_candidates) > 0:
-            base = f"模式链接完成，检索到 {len(new_schema_candidates)} 个候选模式。"
-            state["schema_update_message"] = f"{base}"
-        elif len(old_schema_candidates) > 0 and len(new_schema_candidates) > 0:
-            base = f"模式链接完成，检索到 {len(new_schema_candidates)} 个候选模式。"
-            state["schema_update_message"] = f"{base} {added_msg}" if added_msg else base
-        else:
-            state["schema_update_message"] = "模式链接完成，但未检索到候选模式。请检查数据源配置或问题描述。"
-            
-        return f"新增列：{', '.join(added)}。"
+            return base
+        added_msg = self._get_added_columns_message(old_schema_candidates, new_schema_candidates)
+        return f"{base} {added_msg}".strip() if added_msg else base
 
     async def link(self, state: NL2SQLState) -> NL2SQLState:
-        """
-            链接
-            - 根据分词结果进行链接
-            - 根据分词结果进行链接 
-        """
+
         query = state.get("retrieve_query", [])[-1]
         if not query or not query.strip():
             return state
@@ -352,11 +220,17 @@ class QueryCentricAndEviGuidedSchemaLinking():
         dense_candidates = await self.dense_semantic_retrieval(result.rewritten_query)
         token_texts = [t.text for t in result.tokens]
         sparse_candidates = await self.sparse_evidence_matching(token_texts)
+        reranked_candidates = self.role_aware_hybrid_scoring_and_ranking(
+            result.tokens, dense_candidates, sparse_candidates
+        )
 
-        reranked_candidates, added_meg = await self.evidence_guided_fusion_and_ranking(result.tokens, dense_candidates, sparse_candidates)
+        old_candidates = state.get("schema_candidates", [])
+        new_candidates = self.merge_schema_candidates(old_candidates, reranked_candidates)
 
-        state["schema_candidates"] = reranked_candidates
-        state["schema_update_message"] = added_meg
+        added_msg = await self.build_add_msg(old_candidates, new_candidates)
+
+        state["schema_update_message"] = added_msg
+        state["schema_candidates"] = new_candidates
 
         datasource = DataSourceService.get_by_id(self.datasource_id)
         # 先将候选转换为 M-Schema 格式，再转换为提示词字符串
