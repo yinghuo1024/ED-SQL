@@ -12,6 +12,26 @@ from .connection_pool import get_db_pool
 logger = logging.getLogger(__name__)
 
 
+def _quote_identifier(url: str, identifier: str) -> str:
+    """按数据库类型对表名/列名做安全引用，防止保留字或特殊字符导致 SQL 错误。"""
+    if not identifier:
+        return identifier
+    url_lower = url.lower()
+    # SQLite 使用双引号
+    if "sqlite" in url_lower:
+        escaped = identifier.replace('"', '""')
+        return f'"{escaped}"'
+    # MySQL 使用反引号
+    if "mysql" in url_lower or "mariadb" in url_lower:
+        escaped = identifier.replace("`", "``")
+        return f"`{escaped}`"
+    # PostgreSQL 使用双引号
+    if "postgresql" in url_lower or "postgres" in url_lower:
+        escaped = identifier.replace('"', '""')
+        return f'"{escaped}"'
+    return identifier
+
+
 class SchemaExtractor:
     """
     数据库模式信息提取器
@@ -109,6 +129,7 @@ class SchemaExtractor:
                     if row and row[0]:
                         return row[0]
             
+            # SQLite 无标准表注释元数据，返回 None
             return None
         except Exception as e:
             logger.warning(f"获取表 {table_name} 的注释失败: {e}")
@@ -288,9 +309,10 @@ class SchemaExtractor:
             Optional[int]: 表的行数，如果获取失败则返回 None
         """
         try:
+            quoted = _quote_identifier(self.url, table_name)
             with self.db_pool.get_session() as session:
                 result = session.execute(
-                    text(f"SELECT COUNT(*) FROM {table_name}"),
+                    text(f"SELECT COUNT(*) FROM {quoted}"),
                 )
                 row = result.fetchone()
                 return row[0] if row else None
@@ -311,9 +333,11 @@ class SchemaExtractor:
             List[Any]: 样本值列表，如果获取失败则返回空列表
         """
         try:
+            quoted_table = _quote_identifier(self.url, table_name)
+            quoted_column = _quote_identifier(self.url, column_name)
             with self.db_pool.get_session() as session:
                 result = session.execute(
-                    text(f"SELECT {column_name} FROM {table_name} LIMIT {limit}"),
+                    text(f"SELECT {quoted_column} FROM {quoted_table} LIMIT {limit}"),
                 )
                 samples = [row[0] for row in result if row[0] is not None]
                 return samples

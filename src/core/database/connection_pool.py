@@ -10,6 +10,7 @@ from typing import Generator, Tuple
 from contextlib import contextmanager
 
 from sqlalchemy import create_engine
+from sqlalchemy.pool import NullPool
 from sqlalchemy.orm import sessionmaker, Session, declarative_base
 
 from src.core.cache import LRUCache
@@ -91,20 +92,26 @@ class DBConnectionPool:
 
             # 从环境变量获取配置，支持不同环境的灵活配置
             pool_config = get_config().database_pool
-            
-            self.engine = create_engine(
-                uri,
-                pool_size=pool_config.pool_size,
-                max_overflow=pool_config.max_overflow,
-                pool_recycle=pool_config.pool_recycle,
-                pool_timeout=pool_config.pool_timeout,
-                pool_pre_ping=pool_config.pool_pre_ping,
-                echo=pool_config.echo,  # 默认关闭，通过环境变量控制
-                # 连接池配置建议：
-                # - pool_size: 通常设置为 (2 * CPU核心数) 到 (CPU核心数 + 磁盘数)
-                # - max_overflow: 不超过 pool_size 的 2-3 倍
-                # - pool_recycle: MySQL 默认 wait_timeout 是 8 小时，建议设置为 3600 秒
-            )
+            is_sqlite = uri.strip().lower().startswith("sqlite")
+
+            if is_sqlite:
+                # SQLite：使用 NullPool 避免多连接锁库，并允许多线程访问同一连接
+                self.engine = create_engine(
+                    uri,
+                    poolclass=NullPool,
+                    connect_args={"check_same_thread": False},
+                    echo=pool_config.echo,
+                )
+            else:
+                self.engine = create_engine(
+                    uri,
+                    pool_size=pool_config.pool_size,
+                    max_overflow=pool_config.max_overflow,
+                    pool_recycle=pool_config.pool_recycle,
+                    pool_timeout=pool_config.pool_timeout,
+                    pool_pre_ping=pool_config.pool_pre_ping,
+                    echo=pool_config.echo,
+                )
             self.SessionLocal = sessionmaker(bind=self.engine)
             self.Base = Base
             self._initialized = True

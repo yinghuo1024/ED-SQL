@@ -26,6 +26,12 @@ class DatabaseConfig:
     uri: str = field(default_factory=lambda: get_str_env("DATABASE_URI", ""))
     database_name: str = field(default_factory=lambda: get_str_env("DATABASE_NAME", ""))
 
+
+@dataclass(frozen=True)
+class SQLiteConfig:
+    """SQLite 数据源配置：所有 SQLite 库文件统一放在此目录下"""
+    dir_name: str = field(default_factory=lambda: get_str_env("SQLITE_DIR", "sqlite"))
+
 @dataclass(frozen=True)
 class MilvusConfig:
     """Milvus向量数据库配置"""
@@ -101,6 +107,7 @@ class AppConfig:
     project_root: PathLib = field(default_factory=lambda: PathLib(__file__).parent.parent.parent)
     database_pool: DatabasePoolConfig = field(default_factory=DatabasePoolConfig)
     database: DatabaseConfig = field(default_factory=DatabaseConfig)
+    sqlite: SQLiteConfig = field(default_factory=SQLiteConfig)
     milvus: MilvusConfig = field(default_factory=MilvusConfig)
     neo4j: Neo4jConfig = field(default_factory=Neo4jConfig)
     agent: AgentConfig = field(default_factory=AgentConfig)

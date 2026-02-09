@@ -17,7 +17,7 @@ class ChatMessage(SQLModel, table=True):
     role: str = Field(max_length=20, description="角色：user-用户，assistant-助手，system-系统")
     content: str = Field(sa_column=SAColumn(Text), description="消息内容")
     message_type: str = Field(default="text", max_length=50, description="消息类型：text-文本，sql-SQL查询，result-查询结果，error-错误")
-    message_metadata: Optional[Dict[str, Any]] = Field(default=None, sa_column=SAColumn(JSON), description="元数据（JSON格式）")
+    message_metadata: Optional[Dict[str, Any]] = Field(default=None, sa_column=SAColumn("metadata", JSON), description="元数据（JSON格式）")
     create_time: Optional[datetime] = Field(
         default_factory=datetime.now,
         sa_column=SAColumn(DateTime, default=datetime.now),

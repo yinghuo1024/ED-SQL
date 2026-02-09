@@ -278,8 +278,6 @@ async def execute_tools_node(
         logger.warning("execute_tools: no tool_calls")
         return {"messages": []}
     
-    logger.info("execute_tools n=%d", len(last_msg.tool_calls))
-    
     tool_messages = []
     state_updates: Dict[str, Any] = {}
 

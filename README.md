@@ -206,15 +206,16 @@ npm run dev
 数据源类型支持 **mysql**、**postgresql**、**sqlite**。对接 SQLite 时：
 
 - **type** 填 `sqlite`
-- **database_name** 填**数据库文件路径**（相对或绝对），如 `./data.db`、`/path/to/app.db`、`C:/data/mydb.db`
+- **database_name** 填**数据库文件名或相对路径**（推荐只填文件名，如 `sample.db`），系统会**统一解析到项目下的 `sqlite/` 目录**；也可填绝对路径（如 `C:/data/mydb.db`）则不受此限制
+- 可通过环境变量 `SQLITE_DIR` 指定 SQLite 库文件目录（默认 `sqlite`），所有相对路径都会落在 `项目根目录/<SQLITE_DIR>/` 下
 - host、port、username、password 可忽略（会使用默认值，连接时不会用到）
 
-示例（创建 SQLite 数据源）：
+示例（创建 SQLite 数据源，库文件将落在 `sqlite/sample.db`）：
 
 ```bash
 curl -X POST "http://localhost:8000/api/nl2sql/schema/datasource/create" \
   -H "Content-Type: application/json" \
-  -d '{"name":"本地SQLite","type":"sqlite","database_name":"./data/sample.db"}'
+  -d '{"name":"本地SQLite","type":"sqlite","database_name":"sample.db"}'
 ```
 
 创建后调用「同步 Schema」「向量化」「Schema Linking」再使用该 `datasource_id` 进行 ED-SQL 对话。

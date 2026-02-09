@@ -3,12 +3,14 @@
 """
 import logging
 import time
+from pathlib import Path
 from typing import Optional, List, Union
 from urllib.parse import quote_plus
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import select
 
+from src.core.config import get_config
 from src.core.system_database import get_system_db
 from src.models.do import DataSource
 from src.models.dto.request import DataSourceCreate, DataSourceUpdate
@@ -205,6 +207,25 @@ class DataSourceService:
 
     
     @staticmethod
+    def _resolve_sqlite_path(database_name: str) -> str:
+        """
+        将 SQLite 的 database_name 解析为绝对路径，统一落在 sqlite 目录下。
+        - 已是绝对路径则原样返回（仅做规范化）；
+        - 相对路径或纯文件名则解析为：项目根/sqlite_dir/xxx.db，并确保目录存在。
+        """
+        raw = database_name.strip().replace("\\", "/")
+        path_obj = Path(raw)
+        if path_obj.is_absolute():
+            return str(path_obj.resolve())
+        config = get_config()
+        sqlite_dir = config.project_root / config.sqlite.dir_name
+        sqlite_dir.mkdir(parents=True, exist_ok=True)
+        # 若用户写了 sqlite/foo.db，只取最后一段，避免 sqlite/sqlite/foo.db
+        name = path_obj.name if path_obj.name else raw.split("/")[-1].split("\\")[-1]
+        resolved = (sqlite_dir / name).resolve()
+        return str(resolved)
+
+    @staticmethod
     def build_connection_url(datasource: Union[DataSource, DataSourceCreate]) -> str:
         """
         构建数据库连接URL
@@ -224,11 +245,12 @@ class DataSourceService:
         """
         db_type = (datasource.type or "").strip().lower()
 
-        # SQLite：使用 database_name 作为数据库文件路径，无需 host/port/用户名密码
+        # SQLite：所有库文件统一放在配置的 sqlite 目录下，database_name 可为相对路径或文件名
         if db_type == "sqlite":
-            path = (datasource.database_name or "").strip().replace("\\", "/")
-            if not path:
-                raise ValueError("SQLite 数据源必须填写 database_name（数据库文件路径，如 ./data.db）")
+            raw = (datasource.database_name or "").strip().replace("\\", "/")
+            if not raw:
+                raise ValueError("SQLite 数据源必须填写 database_name（文件名或相对路径，如 sample.db 或 sqlite/sample.db）")
+            path = DataSourceService._resolve_sqlite_path(raw)
             if path.startswith("/"):
                 return f"sqlite://{path}"
             return f"sqlite:///{path}"

@@ -151,8 +151,11 @@ def update_usage_in_state(state: NL2SQLState, new_usage: Union[Dict[str, int], A
     """
     current_usage = _normalize_usage_to_dict(state.get("usage"))
     new_usage_dict = _normalize_usage_to_dict(new_usage)
+    prompt_tokens = current_usage["prompt_tokens"] + new_usage_dict["prompt_tokens"]
+    completion_tokens = current_usage["completion_tokens"] + new_usage_dict["completion_tokens"]
+    total_tokens = prompt_tokens + completion_tokens
     return {
-        "prompt_tokens": current_usage["prompt_tokens"] + new_usage_dict["prompt_tokens"],
-        "completion_tokens": current_usage["completion_tokens"] + new_usage_dict["completion_tokens"],
-        "total_tokens": current_usage["total_tokens"] + new_usage_dict["total_tokens"],
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+        "total_tokens": total_tokens,
     }
