@@ -88,6 +88,9 @@ class NL2SQLState(MessagesState):
     enable_clarification: bool = Field(default=False, description="是否启用澄清")
     clarified_query: str  # 澄清后的用户问题
 
+    # 领域知识
+    domain_knowledge: str = Field(default="", description="与问题相关的领域知识")
+
     # 模式链接相关
     retrieve_query: List[str]  # 模式链接检索问题列表
     tokens: List[List[Token]]  # 问题的分词结果
