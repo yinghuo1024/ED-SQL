@@ -6,9 +6,9 @@ from pydantic import BaseModel, Field
 from typing import Optional
 
 class Nl2SqlRequest(BaseModel):
-    query: str = Field(..., description="The query to be executed")
+    query: str = Field(..., description="自然语言查询")
     datasource_id: int = Field(..., description="数据源ID")
-    thread_id: str = Field(..., description="会话ID")
+    thread_id: Optional[str] = Field(None, description="会话ID，不传则服务端自动生成")
 
 class Nl2SqlResponse(BaseModel):
     success: bool = Field(..., description="是否成功")

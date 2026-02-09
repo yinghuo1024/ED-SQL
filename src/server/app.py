@@ -2,8 +2,9 @@ import asyncio
 import logging
 import os
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from src.core.loader import get_str_env
 from src.server.chat import router as chat_router
@@ -25,11 +26,27 @@ if os.name == "nt":
 
 INTERNAL_SERVER_ERROR_DETAIL = "Internal Server Error"
 
+
+def _handle_unhandled_exception(request: Request, exc: Exception) -> JSONResponse:
+    """全局未处理异常：记录日志并返回统一 500，避免向客户端泄露堆栈。"""
+    logger.exception("Unhandled exception: %s", exc)
+    return JSONResponse(
+        status_code=500,
+        content={
+            "success": False,
+            "message": INTERNAL_SERVER_ERROR_DETAIL,
+            "data": None,
+        },
+    )
+
+
 app = FastAPI(
     title="ED-SQL API",
     description="API for ED-SQL",
     version="0.1.0",
 )
+
+app.add_exception_handler(Exception, _handle_unhandled_exception)
 
 
 @app.get("/health")
