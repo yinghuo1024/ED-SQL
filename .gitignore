@@ -28,3 +28,6 @@ coverage/
 
 # counter
 .VSCodeCounter/
+
+# sqlite
+sqlite/

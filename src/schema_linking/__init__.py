@@ -6,8 +6,10 @@
 
 from .basic import BasicSchemaLinking
 from .token_exploratory import TokenExploratorySchemaLinking
+from .query_centric_and_evi_guided import QueryCentricAndEviGuidedSchemaLinking
 
 __all__ = [
     "BasicSchemaLinking",
     "TokenExploratorySchemaLinking",
+    "QueryCentricAndEviGuidedSchemaLinking",
 ]

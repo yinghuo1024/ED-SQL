@@ -5,7 +5,10 @@ from langgraph.graph import END, START, StateGraph
 from langchain_core.runnables import RunnableConfig
 
 from src.core.configuration import Configuration
-from src.schema_linking.token_exploratory import TokenExploratorySchemaLinking
+from src.schema_linking import (
+    TokenExploratorySchemaLinking,
+    QueryCentricAndEviGuidedSchemaLinking,
+)
 from src.nl2sql.execution_driven_sql import ExecutionDrivenNL2SQL
 
 from .state import NL2SQLState, ValidationResult
@@ -30,7 +33,8 @@ async def _schema_linker_core(state: NL2SQLState, config: RunnableConfig) -> Dic
         return state
 
     try:
-        linker = TokenExploratorySchemaLinking(datasource_id=datasource_id)
+        # linker = TokenExploratorySchemaLinking(datasource_id=datasource_id)
+        linker = QueryCentricAndEviGuidedSchemaLinking(datasource_id=datasource_id)
         result_state = await linker.link(state)
         if result_state:
             schema_candidates = result_state.get("schema_candidates", [])

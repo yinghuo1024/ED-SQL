@@ -19,7 +19,7 @@ from src.service.schema_retrieval_service import SchemaRetrievalService
 
 from .m_schema import MSchema
 from ..utils import (
-    extract_usage_from_response, 
+    ainvoke_llm_with_usage,
     update_usage_in_state,
 )
 
@@ -55,8 +55,7 @@ class QueryCentricAndEviGuidedSchemaLinking():
         user_message = {"role": "user", "content": user_prompt}
 
         messages = [system_message, user_message]
-        response = await structured_llm.ainvoke(messages)
-        usage = extract_usage_from_response(response)
+        response, usage = await ainvoke_llm_with_usage(structured_llm, messages)
         return response, usage
 
     async def dense_semantic_retrieval(self, rewritten_query: str) -> List[Dict]:

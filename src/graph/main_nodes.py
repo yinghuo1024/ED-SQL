@@ -20,7 +20,7 @@ from ..tools import (
     sql_generator_tool,
 )
 from ..utils import (
-    extract_usage_from_response,
+    ainvoke_llm_with_usage,
     get_usage_from_state,
     update_usage_in_state,
 )
@@ -232,9 +232,8 @@ async def planner(
     
     try:
         # 调用 LLM（单次调用，不使用 agent 的内部循环）
-        response: AIMessage = await llm_with_tools.ainvoke(planner_messages)
+        response, usage = await ainvoke_llm_with_usage(llm_with_tools, planner_messages)
         logger.info(f"planner response=%r", response)
-        usage = extract_usage_from_response(response)
         updated_usage = update_usage_in_state(state, usage)
         
         return {
@@ -464,11 +463,11 @@ async def answer(
     )
 
     llm = get_llm_by_type("reasoning")
-    response: AIMessage = await llm.ainvoke(
-        [SystemMessage(content=system_prompt), HumanMessage(content=user_content)]
+    response, usage = await ainvoke_llm_with_usage(
+        llm,
+        [SystemMessage(content=system_prompt), HumanMessage(content=user_content)],
     )
     logger.info(f"answer response={response}")
-    usage = extract_usage_from_response(response)
     updated_usage = update_usage_in_state(state, usage)
 
     return {

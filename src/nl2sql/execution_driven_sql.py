@@ -6,7 +6,7 @@ from src.prompts.template import apply_system_prompt_template
 from src.core.database import get_sql_executor, SQLCheckAndRepair
 
 from ..graph.state import ValidationResult, ExecutionResult
-from ..utils import extract_usage_from_response
+from ..utils import ainvoke_llm_with_usage
 
 logger = logging.getLogger(__name__)
 
@@ -66,8 +66,7 @@ class ExecutionDrivenNL2SQL:
                 {"role": "user", "content": user_prompt}
             ]
 
-            response = await llm.ainvoke(llm_messages)
-            usage = extract_usage_from_response(response)
+            response, usage = await ainvoke_llm_with_usage(llm, llm_messages)
             sql = response.content.strip()
             
             # 清理可能的 markdown 代码块标记

@@ -1,6 +1,8 @@
-from typing import Dict, Any, Union
+from typing import Dict, Any, Union, List, MutableSequence
 
 from langchain_core.messages import AIMessage
+from langchain_core.callbacks import BaseCallbackHandler
+from langchain_core.outputs import LLMResult
 
 from src.graph.state import NL2SQLState
 
@@ -10,14 +12,18 @@ _DEFAULT_USAGE = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 def _normalize_usage_to_dict(usage: Any) -> Dict[str, int]:
     """
     将 usage 规范化为字典。兼容 tuple（误存）、Pydantic 模型、dict。
+    同时兼容 prompt_tokens/completion_tokens 与 input_tokens/output_tokens（如 DashScope）两种命名。
     """
     if usage is None:
         return _DEFAULT_USAGE.copy()
     if isinstance(usage, dict):
+        prompt = usage.get("prompt_tokens") or usage.get("input_tokens", 0)
+        completion = usage.get("completion_tokens") or usage.get("output_tokens", 0)
+        total = usage.get("total_tokens", 0) or (prompt + completion)
         return {
-            "prompt_tokens": usage.get("prompt_tokens", 0),
-            "completion_tokens": usage.get("completion_tokens", 0),
-            "total_tokens": usage.get("total_tokens", 0),
+            "prompt_tokens": prompt,
+            "completion_tokens": completion,
+            "total_tokens": total,
         }
     if isinstance(usage, tuple) and len(usage) > 0:
         return _normalize_usage_to_dict(usage[0])
@@ -69,14 +75,67 @@ def extract_usage_from_response(response: AIMessage) -> Dict[str, int]:
             usage["prompt_tokens"] = token_usage.get("prompt_tokens", 0)
             usage["completion_tokens"] = token_usage.get("completion_tokens", 0)
             usage["total_tokens"] = token_usage.get("total_tokens", 0)
-        # 直接包含usage字段的情况
+        # 直接包含usage字段的情况（含 DashScope 的 input_tokens/output_tokens）
         elif "usage" in metadata:
             usage_info = metadata["usage"]
-            usage["prompt_tokens"] = usage_info.get("prompt_tokens", 0)
-            usage["completion_tokens"] = usage_info.get("completion_tokens", 0)
-            usage["total_tokens"] = usage_info.get("total_tokens", 0)
-    
+            if isinstance(usage_info, dict):
+                usage["prompt_tokens"] = usage_info.get("prompt_tokens") or usage_info.get("input_tokens", 0)
+                usage["completion_tokens"] = usage_info.get("completion_tokens") or usage_info.get("output_tokens", 0)
+                usage["total_tokens"] = usage_info.get("total_tokens", 0) or (
+                    usage["prompt_tokens"] + usage["completion_tokens"]
+                )
+            else:
+                usage["prompt_tokens"] = getattr(usage_info, "prompt_tokens", None) or getattr(usage_info, "input_tokens", 0) or 0
+                usage["completion_tokens"] = getattr(usage_info, "completion_tokens", None) or getattr(usage_info, "output_tokens", 0) or 0
+                usage["total_tokens"] = getattr(usage_info, "total_tokens", None) or (usage["prompt_tokens"] + usage["completion_tokens"])
+    # 部分实现将 usage 放在 additional_kwargs 中
+    if (usage["prompt_tokens"] == 0 and usage["completion_tokens"] == 0) and hasattr(response, "additional_kwargs") and response.additional_kwargs:
+        for key in ("usage", "token_usage"):
+            if key in response.additional_kwargs:
+                extra = _normalize_usage_to_dict(response.additional_kwargs[key])
+                if extra["prompt_tokens"] or extra["completion_tokens"]:
+                    usage = extra
+                    break
     return usage
+
+
+class UsageCaptureCallback(BaseCallbackHandler):
+    """
+    在 on_llm_end 时从 llm_result.llm_output 中提取 token usage 并写入 container。
+    当 AIMessage 上无 usage_metadata/response_metadata 时，可用此回调作为备用数据源。
+    """
+
+    def __init__(self, container: MutableSequence[Dict[str, Any]]):
+        self.container = container
+
+    def on_llm_end(self, response: LLMResult, **kwargs: Any) -> None:
+        if not response.llm_output:
+            return
+        raw = response.llm_output.get("token_usage") or response.llm_output.get("usage")
+        if raw is not None:
+            self.container.append(raw)
+
+
+async def ainvoke_llm_with_usage(
+    llm: Any,
+    messages: List[Any],
+) -> tuple[Any, Dict[str, int]]:
+    """
+    异步调用 llm.ainvoke(messages)，并尽可能返回 (response, usage_dict)。
+    优先从 AIMessage 提取 usage；若为全 0 或 response 非 AIMessage（如 with_structured_output）
+    则尝试从回调中保存的 llm_output 读取。
+    """
+    container: List[Dict[str, Any]] = []
+    config: Dict[str, Any] = {"callbacks": [UsageCaptureCallback(container)]}
+    response = await llm.ainvoke(messages, config)
+    if isinstance(response, AIMessage):
+        usage = extract_usage_from_response(response)
+    else:
+        usage = _DEFAULT_USAGE.copy()
+    if usage["prompt_tokens"] == 0 and usage["completion_tokens"] == 0 and container:
+        usage = _normalize_usage_to_dict(container[0])
+    return response, usage
+
 
 def update_usage_in_state(state: NL2SQLState, new_usage: Union[Dict[str, int], Any]) -> Dict[str, int]:
     """
