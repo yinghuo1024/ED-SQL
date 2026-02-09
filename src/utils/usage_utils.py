@@ -1,6 +1,7 @@
 from typing import Dict, Any, Union, List, MutableSequence
 
 from langchain_core.messages import AIMessage
+from langchain_core.messages.base import BaseMessageChunk
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.outputs import LLMResult
 
@@ -121,13 +122,26 @@ async def ainvoke_llm_with_usage(
     messages: List[Any],
 ) -> tuple[Any, Dict[str, int]]:
     """
-    异步调用 llm.ainvoke(messages)，并尽可能返回 (response, usage_dict)。
+    异步流式调用 llm.astream(messages)，聚合所有 chunk 后返回 (response, usage_dict)。
+    使用流式调用以兼容 DashScope Qwen3 模型的 enable_thinking 模式。
     优先从 AIMessage 提取 usage；若为全 0 或 response 非 AIMessage（如 with_structured_output）
     则尝试从回调中保存的 llm_output 读取。
     """
     container: List[Dict[str, Any]] = []
     config: Dict[str, Any] = {"callbacks": [UsageCaptureCallback(container)]}
-    response = await llm.ainvoke(messages, config)
+
+    response: Any = None
+    async for chunk in llm.astream(messages, config):
+        if isinstance(chunk, BaseMessageChunk):
+            # AIMessageChunk 等消息类型支持 + 聚合
+            response = chunk if response is None else response + chunk
+        else:
+            # with_structured_output 输出的 Pydantic 模型等不可聚合类型，取最后一个
+            response = chunk
+
+    if response is None:
+        return AIMessage(content=""), _DEFAULT_USAGE.copy()
+
     if isinstance(response, AIMessage):
         usage = extract_usage_from_response(response)
     else:
