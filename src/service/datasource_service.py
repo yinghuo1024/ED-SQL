@@ -39,29 +39,38 @@ class DataSourceService:
             return db_datasource
 
     @staticmethod
-    def get_by_id(datasource_id: int) -> Optional[DataSource]:
-        """根据ID获取数据源"""
+    def get_by_id(datasource_id: int, user_id: Optional[int] = None) -> Optional[DataSource]:
+        """根据ID获取数据源。若传入 user_id 则校验归属，非所属用户返回 None。"""
         with get_system_db().get_session() as session:
-            return session.get(DataSource, datasource_id)
+            ds = session.get(DataSource, datasource_id)
+            if ds is None:
+                return None
+            if user_id is not None and ds.user_id is not None and ds.user_id != user_id:
+                return None
+            return ds
 
     @staticmethod
-    def get_all(limit: int = 100, offset: int = 0, status: Optional[str] = None) -> List[DataSource]:
-        """获取数据源列表"""
+    def get_all(limit: int = 100, offset: int = 0, status: Optional[str] = None, user_id: Optional[int] = None) -> List[DataSource]:
+        """获取数据源列表（可选按 user_id 筛选，实现多租户隔离）"""
         with get_system_db().get_session() as session:
             statement = select(DataSource)
             if status:
                 statement = statement.where(DataSource.status == status)
+            if user_id is not None:
+                statement = statement.where(DataSource.user_id == user_id)
             statement = statement.order_by(DataSource.create_time.desc()).limit(limit).offset(offset)
             return list(session.exec(statement).all())
 
     @staticmethod
-    def count(status: Optional[str] = None) -> int:
-        """获取数据源总数"""
+    def count(status: Optional[str] = None, user_id: Optional[int] = None) -> int:
+        """获取数据源总数（可选按 user_id 筛选）"""
         from sqlmodel import func
         with get_system_db().get_session() as session:
             statement = select(func.count(DataSource.id))
             if status:
                 statement = statement.where(DataSource.status == status)
+            if user_id is not None:
+                statement = statement.where(DataSource.user_id == user_id)
             result = session.exec(statement).one()
             return result if result else 0
 
@@ -80,17 +89,17 @@ class DataSourceService:
             return session.exec(statement).first()
 
     @staticmethod
-    def update(datasource_id: int, datasource_update: DataSourceUpdate) -> Optional[DataSource]:
-        """更新数据源"""
+    def update(datasource_id: int, datasource_update: DataSourceUpdate, user_id: Optional[int] = None) -> Optional[DataSource]:
+        """更新数据源。若传入 user_id 则校验归属，非所属用户返回 None。"""
         with get_system_db().get_session() as session:
             db_datasource = session.get(DataSource, datasource_id)
             if not db_datasource:
                 return None
-            
+            if user_id is not None and db_datasource.user_id is not None and db_datasource.user_id != user_id:
+                return None
             update_data = datasource_update.model_dump(exclude_unset=True)
             for field, value in update_data.items():
                 setattr(db_datasource, field, value)
-            
             session.add(db_datasource)
             session.commit()
             session.refresh(db_datasource)
@@ -116,13 +125,14 @@ class DataSourceService:
         return DataSourceService.update(datasource.id, DataSourceUpdate(description=description))
 
     @staticmethod
-    def delete(datasource_id: int) -> bool:
-        """删除数据源"""
+    def delete(datasource_id: int, user_id: Optional[int] = None) -> bool:
+        """删除数据源。若传入 user_id 则校验归属，非所属用户返回 False。"""
         with get_system_db().get_session() as session:
             db_datasource = session.get(DataSource, datasource_id)
             if not db_datasource:
                 return False
-            
+            if user_id is not None and db_datasource.user_id is not None and db_datasource.user_id != user_id:
+                return False
             session.delete(db_datasource)
             session.commit()
             return True

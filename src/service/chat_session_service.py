@@ -22,10 +22,15 @@ class ChatSessionService:
             return db_session_obj
 
     @staticmethod
-    def get_by_id(session_id: str) -> Optional[ChatSession]:
-        """根据ID获取聊天会话"""
+    def get_by_id(session_id: str, user_id: Optional[int] = None) -> Optional[ChatSession]:
+        """根据ID获取聊天会话。若传入 user_id 则校验归属，非所属用户返回 None。"""
         with get_system_db().get_session() as session:
-            return session.get(ChatSession, session_id)
+            s = session.get(ChatSession, session_id)
+            if s is None:
+                return None
+            if user_id is not None and s.user_id is not None and s.user_id != user_id:
+                return None
+            return s
 
     @staticmethod
     def get_all(limit: int = 100, offset: int = 0, user_id: Optional[int] = None) -> List[ChatSession]:
@@ -58,36 +63,37 @@ class ChatSessionService:
             return result if result else 0
 
     @staticmethod
-    def update(session_id: str, session_update: ChatSessionUpdate) -> Optional[ChatSession]:
-        """更新聊天会话"""
+    def update(session_id: str, session_update: ChatSessionUpdate, user_id: Optional[int] = None) -> Optional[ChatSession]:
+        """更新聊天会话。若传入 user_id 则校验归属，非所属用户返回 None。"""
         with get_system_db().get_session() as session:
             db_session = session.get(ChatSession, session_id)
             if not db_session:
                 return None
-            
+            if user_id is not None and db_session.user_id is not None and db_session.user_id != user_id:
+                return None
             update_data = session_update.model_dump(exclude_unset=True)
             for field, value in update_data.items():
                 setattr(db_session, field, value)
-            
             session.add(db_session)
             session.commit()
             session.refresh(db_session)
             return db_session
 
     @staticmethod
-    def delete(session_id: str) -> bool:
-        """删除聊天会话"""
+    def delete(session_id: str, user_id: Optional[int] = None) -> bool:
+        """删除聊天会话。若传入 user_id 则校验归属，非所属用户返回 False。"""
         with get_system_db().get_session() as session:
             db_session = session.get(ChatSession, session_id)
             if not db_session:
                 return False
-            
+            if user_id is not None and db_session.user_id is not None and db_session.user_id != user_id:
+                return False
             session.delete(db_session)
             session.commit()
             return True
 
     @staticmethod
-    def archive(session_id: str) -> Optional[ChatSession]:
-        """归档聊天会话"""
-        return ChatSessionService.update(session_id, ChatSessionUpdate(status="archived"))
+    def archive(session_id: str, user_id: Optional[int] = None) -> Optional[ChatSession]:
+        """归档聊天会话。若传入 user_id 则校验归属。"""
+        return ChatSessionService.update(session_id, ChatSessionUpdate(status="archived"), user_id=user_id)
 

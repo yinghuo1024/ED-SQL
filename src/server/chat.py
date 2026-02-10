@@ -29,8 +29,8 @@ async def nl2sql_chat(request: Nl2SqlRequest):
     thread_id = request.thread_id
     if not thread_id:
         thread_id = str(uuid4())
-    
-    result = await nl2sql_agent.run(query, thread_id, datasource_id)
+
+    result = await nl2sql_agent.run(query, thread_id, datasource_id, user_id=request.user_id)
     return GeneralResponse(
         success=True,
         message="NL2SQL 查询成功",
@@ -53,7 +53,7 @@ async def nl2sql_stream(request: Nl2SqlRequest):
         thread_id = str(uuid4())
 
     return StreamingResponse(
-        nl2sql_agent.stream(query, thread_id, datasource_id),
+        nl2sql_agent.stream(query, thread_id, datasource_id, user_id=request.user_id),
         media_type="text/event-stream"
     )
 

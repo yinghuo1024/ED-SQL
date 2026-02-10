@@ -44,10 +44,12 @@ class Nl2SqlAgent(GraphStreaming):
         self.model_id = "execution-driven-sql"
 
     async def run(
-        self, 
-        user_query: str, 
-        thread_id: str, 
-        datasource_id: int
+        self,
+        user_query: str,
+        thread_id: str,
+        datasource_id: int,
+        *,
+        user_id: Optional[int] = None,
     ):
         workflow_input = {
             "messages": [
@@ -92,6 +94,8 @@ class Nl2SqlAgent(GraphStreaming):
         user_query: str,
         thread_id: str,
         datasource_id: int,
+        *,
+        user_id: Optional[int] = None,
     ):
         workflow_input = {
             "messages": [
@@ -111,12 +115,12 @@ class Nl2SqlAgent(GraphStreaming):
         }
         
         async for event in self._stream_graph_events(
-            workflow_input, workflow_config, thread_id
+            workflow_input, workflow_config, thread_id, user_id=user_id
         ):
             yield event
 
     async def _stream_graph_events(
-        self, workflow_input, workflow_config, thread_id
+        self, workflow_input, workflow_config, thread_id, *, user_id: Optional[int] = None
     ) -> AsyncGenerator[str, None]:
 
         self.logger.debug("[%s] Starting graph event stream", thread_id)
@@ -186,7 +190,7 @@ class Nl2SqlAgent(GraphStreaming):
                     yield ev
                 streamed_content = "".join(streamed_content_parts)
                 self._save_stream_conversation(
-                    thread_id, user_query, streamed_content, final_state
+                    thread_id, user_query, streamed_content, final_state, user_id=user_id
                 )
             yield "data: [DONE]\n\n"
 
@@ -194,7 +198,7 @@ class Nl2SqlAgent(GraphStreaming):
             self.logger.exception(f"[{thread_id}] Error during graph execution")
             streamed_content = "".join(streamed_content_parts)
             self._save_stream_conversation(
-                thread_id, user_query, streamed_content, None, error_message=str(e)
+                thread_id, user_query, streamed_content, None, error_message=str(e), user_id=user_id
             )
             yield self._make_event("error", {
                 "thread_id": thread_id,
@@ -235,19 +239,22 @@ class Nl2SqlAgent(GraphStreaming):
         final_state: Optional[dict],
         *,
         error_message: Optional[str] = None,
+        user_id: Optional[int] = None,
     ) -> None:
         """
         仅用于流式对话：将用户问题与助手回复保存到 chat_session 和 chat_message。
         streamed_content: 流式输出的完整文本，作为 assistant 的 content。
         final_state: 流结束时的 state，序列化后作为 assistant 的 message_metadata。
+        user_id: 若传入则新建会话时绑定该用户。
         """
         try:
             session = ChatSessionService.get_by_id(thread_id)
             if not session:
                 title = (user_query[:252] + "...") if len(user_query) > 255 else user_query or "新对话"
-                ChatSessionService.create(
-                    ChatSessionCreate(id=thread_id, title=title or "新对话")
-                )
+                create_payload: Dict[str, Any] = {"id": thread_id, "title": title or "新对话"}
+                if user_id is not None:
+                    create_payload["user_id"] = user_id
+                ChatSessionService.create(ChatSessionCreate(**create_payload))
             ChatMessageService.create(
                 ChatMessageCreate(
                     session_id=thread_id,

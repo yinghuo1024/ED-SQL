@@ -15,14 +15,16 @@ router = APIRouter(prefix="/api/chat/session", tags=["chat - session"])
 @router.post("", response_model=GeneralResponse)
 async def create_session(request: ChatSessionCreate):
     """
-    创建聊天会话。
+    创建聊天会话（会话与用户绑定，须传 user_id）。
     - **id**: 可选，不传则服务端自动生成 UUID
     - **title**: 会话标题，默认「新对话」
     - **status**: 状态，默认 active
     - **is_pinned**: 是否置顶，默认 0
-    - **user_id**: 用户 ID（可选）
+    - **user_id**: 用户 ID（必填，用于多租户绑定）
     """
     try:
+        if request.user_id is None:
+            raise HTTPException(status_code=400, detail="创建会话必须提供 user_id（用户ID）")
         data = request.model_dump()
         if not data.get("id"):
             data["id"] = str(uuid4())
@@ -82,9 +84,10 @@ async def list_pinned_sessions(
 @router.get("/{session_id}", response_model=GeneralResponse)
 async def get_session(
     session_id: str = Path(..., description="会话ID"),
+    user_id: Optional[int] = Query(None, description="当前用户ID，传入则校验会话归属", gt=0),
 ):
-    """根据 ID 获取会话详情。"""
-    session = ChatSessionService.get_by_id(session_id)
+    """根据 ID 获取会话详情。传入 user_id 时仅返回该用户所属的会话。"""
+    session = ChatSessionService.get_by_id(session_id, user_id=user_id)
     if not session:
         raise HTTPException(status_code=404, detail=f"会话 {session_id} 不存在")
     return GeneralResponse(
@@ -98,16 +101,16 @@ async def get_session(
 async def update_session(
     session_id: str = Path(..., description="会话ID"),
     request: ChatSessionUpdate = ...,
+    user_id: Optional[int] = Query(None, description="当前用户ID，传入则校验会话归属", gt=0),
 ):
     """
-    更新会话（只更新传入的字段）。
+    更新会话（只更新传入的字段）。传入 user_id 时仅允许更新该用户所属的会话。
     - **title**: 标题（可选）
     - **status**: 状态（可选）
     - **is_pinned**: 是否置顶（可选）
-    - **user_id**: 用户ID（可选）
     """
     try:
-        session = ChatSessionService.update(session_id, request)
+        session = ChatSessionService.update(session_id, request, user_id=user_id)
         if not session:
             raise HTTPException(status_code=404, detail=f"会话 {session_id} 不存在")
         return GeneralResponse(
@@ -124,9 +127,10 @@ async def update_session(
 @router.delete("/{session_id}", response_model=GeneralResponse)
 async def delete_session(
     session_id: str = Path(..., description="会话ID"),
+    user_id: Optional[int] = Query(None, description="当前用户ID，传入则校验会话归属", gt=0),
 ):
-    """删除会话。"""
-    success = ChatSessionService.delete(session_id)
+    """删除会话。传入 user_id 时仅允许删除该用户所属的会话。"""
+    success = ChatSessionService.delete(session_id, user_id=user_id)
     if not success:
         raise HTTPException(status_code=404, detail=f"会话 {session_id} 不存在")
     return GeneralResponse(
@@ -138,9 +142,10 @@ async def delete_session(
 @router.post("/{session_id}/archive", response_model=GeneralResponse)
 async def archive_session(
     session_id: str = Path(..., description="会话ID"),
+    user_id: Optional[int] = Query(None, description="当前用户ID，传入则校验会话归属", gt=0),
 ):
-    """将会话归档。"""
-    session = ChatSessionService.archive(session_id)
+    """将会话归档。传入 user_id 时仅允许归档该用户所属的会话。"""
+    session = ChatSessionService.archive(session_id, user_id=user_id)
     if not session:
         raise HTTPException(status_code=404, detail=f"会话 {session_id} 不存在")
     return GeneralResponse(
