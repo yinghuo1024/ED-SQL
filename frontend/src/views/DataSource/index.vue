@@ -87,7 +87,7 @@
               </div>
             </div>
             <div class="card-body">
-              <div class="info-item">
+              <div v-if="ds.type !== 'sqlite'" class="info-item">
                 <span class="label">主机:</span>
                 <span class="value">{{ ds.host }}:{{ ds.port }}</span>
               </div>
@@ -332,26 +332,32 @@
           <el-select v-model="formData.type" placeholder="请选择数据库类型" style="width: 100%">
             <el-option label="MySQL" value="mysql" />
             <el-option label="PostgreSQL" value="postgresql" />
+            <el-option label="SQLite" value="sqlite" />
           </el-select>
         </el-form-item>
-        <el-form-item label="主机" prop="host">
-          <el-input v-model="formData.host" placeholder="请输入主机地址" />
-        </el-form-item>
-        <el-form-item label="端口" prop="port">
-          <el-input-number v-model="formData.port" :min="1" :max="65535" style="width: 100%" />
-        </el-form-item>
+        <template v-if="formData.type !== 'sqlite'">
+          <el-form-item label="主机" prop="host">
+            <el-input v-model="formData.host" placeholder="请输入主机地址" />
+          </el-form-item>
+          <el-form-item label="端口" prop="port">
+            <el-input-number v-model="formData.port" :min="1" :max="65535" style="width: 100%" />
+          </el-form-item>
+          <el-form-item label="用户名" prop="username">
+            <el-input v-model="formData.username" placeholder="请输入用户名" />
+          </el-form-item>
+          <el-form-item label="密码" prop="password" :rules="editingDataSource ? [] : [{ required: true, message: '请输入密码', trigger: 'blur' }]">
+            <el-input
+              v-model="formData.password"
+              type="password"
+              placeholder="请输入密码"
+              show-password
+            />
+          </el-form-item>
+        </template>
         <el-form-item label="数据库" prop="database_name">
-          <el-input v-model="formData.database_name" placeholder="请输入数据库名称" />
-        </el-form-item>
-        <el-form-item label="用户名" prop="username">
-          <el-input v-model="formData.username" placeholder="请输入用户名" />
-        </el-form-item>
-        <el-form-item label="密码" prop="password" :rules="editingDataSource ? [] : [{ required: true, message: '请输入密码', trigger: 'blur' }]">
           <el-input
-            v-model="formData.password"
-            type="password"
-            placeholder="请输入密码"
-            show-password
+            v-model="formData.database_name"
+            :placeholder="formData.type === 'sqlite' ? '请输入数据库名（如 california_schools）' : '请输入数据库名称'"
           />
         </el-form-item>
         <el-form-item label="状态" prop="status">
@@ -583,14 +589,26 @@ const formData = ref<DataSourceCreate & { status?: string }>({
   description: '',
 })
 
-const formRules = {
-  name: [{ required: true, message: '请输入数据源名称', trigger: 'blur' }],
-  type: [{ required: true, message: '请选择数据库类型', trigger: 'change' }],
-  host: [{ required: true, message: '请输入主机地址', trigger: 'blur' }],
-  port: [{ required: true, message: '请输入端口', trigger: 'blur' }],
-  database_name: [{ required: true, message: '请输入数据库名称', trigger: 'blur' }],
-  username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
-}
+// SQLite 不需要 host/port/username/password，用 computed 按类型动态校验
+const formRules = computed(() => {
+  const base: Record<string, Array<{ required?: boolean; message: string; trigger: string }>> = {
+    name: [{ required: true, message: '请输入数据源名称', trigger: 'blur' }],
+    type: [{ required: true, message: '请选择数据库类型', trigger: 'change' }],
+    database_name: [
+      {
+        required: true,
+        message: formData.value.type === 'sqlite' ? '请输入数据库名' : '请输入数据库名称',
+        trigger: 'blur',
+      },
+    ],
+  }
+  if (formData.value.type !== 'sqlite') {
+    base.host = [{ required: true, message: '请输入主机地址', trigger: 'blur' }]
+    base.port = [{ required: true, message: '请输入端口', trigger: 'blur' }]
+    base.username = [{ required: true, message: '请输入用户名', trigger: 'blur' }]
+  }
+  return base
+})
 
 // 加载数据源列表
 const loadDataSources = async () => {
