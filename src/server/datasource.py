@@ -1,22 +1,26 @@
 """
-提供数据源的 CRUD 操作
+提供数据源的 CRUD 操作（当前用户 ID 从认证上下文获取，无需显式传入）
 """
 import logging
 from typing import Optional
-from fastapi import APIRouter, HTTPException, Query, Path
+from fastapi import APIRouter, HTTPException, Query, Path, Depends
 
 from src.service.datasource_service import DataSourceService
 from src.models.dto.request import DataSourceCreate, DataSourceUpdate
 from src.models.dto.response import GeneralResponse
+from src.server.deps import get_current_user_id
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/nl2sql/schema/datasource", tags=["nl2sql - schema - datasource"])
 
 @router.post("/create", response_model=GeneralResponse)
-async def create_datasource(request: DataSourceCreate):
+async def create_datasource(
+    request: DataSourceCreate,
+    current_user_id: int = Depends(get_current_user_id),
+):
     """
-    创建数据源
+    创建数据源（归属当前登录用户，user_id 由服务端从上下文获取）。
     
     - **name**: 数据源名称（必填）
     - **type**: 数据源类型：mysql, postgresql, sqlite（必填）
@@ -27,14 +31,12 @@ async def create_datasource(request: DataSourceCreate):
     - **connection_url**: 完整连接 URL（可选，一般由系统根据 type 等自动生成）
     - **status**: 状态，默认为 active（可选）
     - **description**: 数据源描述（可选）
-    - **user_id**: 所属用户ID（必填，与用户绑定）
     - **creator_id**: 创建者 ID（可选）
     """
     try:
-        if request.user_id is None:
-            raise HTTPException(status_code=400, detail="创建数据源必须提供 user_id（所属用户ID）")
-        # 将请求模型转换为服务层模型
-        datasource_create = DataSourceCreate(**request.model_dump())
+        data = request.model_dump(exclude={"user_id"})
+        data["user_id"] = current_user_id
+        datasource_create = DataSourceCreate(**data)
         datasource = DataSourceService.create(datasource_create)
         return GeneralResponse(
             success=True, 
@@ -52,15 +54,12 @@ async def create_datasource(request: DataSourceCreate):
 @router.get("/{datasource_id}", response_model=GeneralResponse)
 async def get_datasource(
     datasource_id: int = Path(..., description="数据源ID", gt=0),
-    user_id: Optional[int] = Query(None, description="当前用户ID，传入则校验数据源归属", gt=0),
+    current_user_id: int = Depends(get_current_user_id),
 ):
     """
-    根据ID获取数据源详情。传入 user_id 时仅允许访问该用户所属的数据源。
-    
-    - **datasource_id**: 数据源ID（路径参数）
-    - **user_id**: 可选，传入则校验归属
+    根据ID获取数据源详情，仅允许访问当前用户所属的数据源。user_id 从登录上下文获取。
     """
-    datasource = DataSourceService.get_by_id(datasource_id, user_id=user_id)
+    datasource = DataSourceService.get_by_id(datasource_id, user_id=current_user_id)
     if not datasource:
         raise HTTPException(status_code=404, detail=f"数据源 {datasource_id} 不存在")
     return GeneralResponse(
@@ -75,19 +74,18 @@ async def list_datasources(
     limit: int = Query(100, description="每页数量", ge=1, le=1000),
     offset: int = Query(0, description="页数", ge=0),
     status: Optional[str] = Query(None, description="状态筛选：active-启用，inactive-禁用"),
-    user_id: Optional[int] = Query(None, description="按用户ID筛选，仅返回该用户的数据源", gt=0),
+    current_user_id: int = Depends(get_current_user_id),
 ):
     """
-    获取数据源列表。建议传 user_id 以按用户隔离。
+    获取当前用户的数据源列表。user_id 从登录上下文获取。
     
     - **limit**: 每页数量，默认100，最大1000
     - **offset**: 偏移量，默认0
     - **status**: 状态筛选（可选）
-    - **user_id**: 按用户筛选（可选）
     """
     try:
-        datasources = DataSourceService.get_all(limit=limit, offset=offset, status=status, user_id=user_id)
-        total = DataSourceService.count(status=status, user_id=user_id)
+        datasources = DataSourceService.get_all(limit=limit, offset=offset, status=status, user_id=current_user_id)
+        total = DataSourceService.count(status=status, user_id=current_user_id)
         
         return GeneralResponse(
             success=True, 
@@ -102,18 +100,15 @@ async def list_datasources(
 async def update_datasource(
     datasource_id: int = Path(..., description="数据源ID", gt=0),
     request: DataSourceUpdate = ...,
-    user_id: Optional[int] = Query(None, description="当前用户ID，传入则校验数据源归属", gt=0),
+    current_user_id: int = Depends(get_current_user_id),
 ):
     """
-    更新数据源。传入 user_id 时仅允许更新该用户所属的数据源。
-    
-    - **datasource_id**: 数据源ID（路径参数）
-    - **user_id**: 可选，传入则校验归属
+    更新数据源，仅允许更新当前用户所属的数据源。user_id 从登录上下文获取。
     - 其他字段为可选，只更新提供的字段
     """
     try:
         datasource_update = DataSourceUpdate(**request.model_dump(exclude_unset=True))
-        datasource = DataSourceService.update(datasource_id, datasource_update, user_id=user_id)
+        datasource = DataSourceService.update(datasource_id, datasource_update, user_id=current_user_id)
         if not datasource:
             raise HTTPException(status_code=404, detail=f"数据源 {datasource_id} 不存在")
         return GeneralResponse(
@@ -130,16 +125,13 @@ async def update_datasource(
 @router.delete("/{datasource_id}")
 async def delete_datasource(
     datasource_id: int = Path(..., description="数据源ID", gt=0),
-    user_id: Optional[int] = Query(None, description="当前用户ID，传入则校验数据源归属", gt=0),
+    current_user_id: int = Depends(get_current_user_id),
 ):
     """
-    删除数据源。传入 user_id 时仅允许删除该用户所属的数据源。
-    
-    - **datasource_id**: 数据源ID（路径参数）
-    - **user_id**: 可选，传入则校验归属
+    删除数据源，仅允许删除当前用户所属的数据源。user_id 从登录上下文获取。
     """
     try:
-        success = DataSourceService.delete(datasource_id, user_id=user_id)
+        success = DataSourceService.delete(datasource_id, user_id=current_user_id)
         if not success:
             raise HTTPException(status_code=404, detail=f"数据源 {datasource_id} 不存在")
         return GeneralResponse(
@@ -155,17 +147,14 @@ async def delete_datasource(
 @router.post("/{datasource_id}/test-connection", response_model=GeneralResponse)
 async def test_connection(
     datasource_id: int = Path(..., description="数据源ID", gt=0),
-    user_id: Optional[int] = Query(None, description="当前用户ID，传入则校验数据源归属", gt=0),
+    current_user_id: int = Depends(get_current_user_id),
 ):
     """
-    测试数据源连接。传入 user_id 时仅允许测试该用户所属的数据源。
-    
-    - **datasource_id**: 数据源ID（路径参数）
-    - **user_id**: 可选，传入则校验归属
-    - 测试结果会更新到数据源的 `test_status` 字段：success / failed / unknown
+    测试数据源连接，仅允许测试当前用户所属的数据源。user_id 从登录上下文获取。
+    测试结果会更新到数据源的 `test_status` 字段：success / failed / unknown
     """
     try:
-        datasource = DataSourceService.get_by_id(datasource_id, user_id=user_id)
+        datasource = DataSourceService.get_by_id(datasource_id, user_id=current_user_id)
         if not datasource:
             raise HTTPException(status_code=404, detail=f"数据源 {datasource_id} 不存在")
         

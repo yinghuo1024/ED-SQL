@@ -6,19 +6,23 @@
 
 from uuid import uuid4
 from fastapi.responses import StreamingResponse
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Depends
 
 from src.agents.nl2sql_agent import Nl2SqlAgent
 from src.models.dto.request.nl2sql import Nl2SqlRequest
 from src.models.dto.response import GeneralResponse
 from src.service.datasource_service import DataSourceService
+from src.server.deps import get_current_user_id
 
 router = APIRouter(prefix="/api/nl2sql", tags=["nl2sql - chat"])
 
 nl2sql_agent = Nl2SqlAgent()
 
 @router.post("/chat", response_model=GeneralResponse)
-async def nl2sql_chat(body: Nl2SqlRequest, request: Request):
+async def nl2sql_chat(
+    body: Nl2SqlRequest,
+    current_user_id: int = Depends(get_current_user_id),
+):
     query = body.query
     if not query:
         raise HTTPException(status_code=400, detail="Query is required")
@@ -31,10 +35,9 @@ async def nl2sql_chat(body: Nl2SqlRequest, request: Request):
     if not thread_id:
         thread_id = str(uuid4())
 
-    user_id = request.state.user["id"]
-    if DataSourceService.get_by_id(datasource_id, user_id=user_id) is None:
+    if DataSourceService.get_by_id(datasource_id, user_id=current_user_id) is None:
         raise HTTPException(status_code=404, detail="数据源不存在或无权访问")
-    result = await nl2sql_agent.run(query, thread_id, datasource_id, user_id=user_id)
+    result = await nl2sql_agent.run(query, thread_id, datasource_id, user_id=current_user_id)
     return GeneralResponse(
         success=True,
         message="NL2SQL 查询成功",
@@ -42,7 +45,10 @@ async def nl2sql_chat(body: Nl2SqlRequest, request: Request):
     )
 
 @router.post("/chat/stream", response_model=GeneralResponse)
-async def nl2sql_stream(body: Nl2SqlRequest, request: Request):
+async def nl2sql_stream(
+    body: Nl2SqlRequest,
+    current_user_id: int = Depends(get_current_user_id),
+):
     query = body.query
     if not query:
         raise HTTPException(status_code=400, detail="Query is required")
@@ -55,11 +61,10 @@ async def nl2sql_stream(body: Nl2SqlRequest, request: Request):
     if not thread_id:
         thread_id = str(uuid4())
 
-    user_id = request.state.user["id"]
-    if DataSourceService.get_by_id(datasource_id, user_id=user_id) is None:
+    if DataSourceService.get_by_id(datasource_id, user_id=current_user_id) is None:
         raise HTTPException(status_code=404, detail="数据源不存在或无权访问")
     return StreamingResponse(
-        nl2sql_agent.stream(query, thread_id, datasource_id, user_id=user_id),
+        nl2sql_agent.stream(query, thread_id, datasource_id, user_id=current_user_id),
         media_type="text/event-stream"
     )
 

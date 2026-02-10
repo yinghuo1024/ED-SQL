@@ -6,8 +6,8 @@ from pydantic import BaseModel, Field
 
 
 class MemoryCreate(BaseModel):
-    """创建记忆请求 DTO（记忆与用户绑定，必填 user_id）"""
-    user_id: int = Field(..., description="用户ID（必填，关联 user 表）")
+    """创建记忆请求 DTO（记忆与用户绑定，user_id 由服务端从登录上下文获取，请求体可不传）"""
+    user_id: Optional[int] = Field(None, description="用户ID（可选，不传时由服务端从登录上下文填充）")
     session_id: Optional[str] = Field(None, max_length=36, description="来源会话ID（可选）")
     memory_type: str = Field(..., max_length=50, description="记忆类型：fact/preference/summary/schema")
     content: str = Field(..., description="记忆内容")

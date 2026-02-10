@@ -18,7 +18,7 @@ class DataSourceCreate(BaseModel):
     status: str = Field(default="active", max_length=50, description="状态：active-启用，inactive-禁用")
     test_status: str = Field(default="unknown", max_length=50, description="连接测试状态：success-成功，failed-失败，unknown-未知")
     description: Optional[str] = Field(default=None, description="描述")
-    user_id: Optional[int] = Field(default=None, description="所属用户ID（API 创建时必填，关联 user 表）")
+    user_id: Optional[int] = Field(default=None, description="所属用户ID（可选，不传时由服务端从登录上下文填充）")
     creator_id: Optional[int] = Field(default=None, description="创建者ID")
 
 

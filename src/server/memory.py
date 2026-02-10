@@ -1,13 +1,14 @@
 """
-记忆管理 CRUD 接口
+记忆管理 CRUD 接口（当前用户 ID 从认证上下文获取，无需显式传入）
 """
 from typing import Optional, Any
-from fastapi import APIRouter, HTTPException, Query, Path
+from fastapi import APIRouter, HTTPException, Query, Path, Depends
 
 from src.models.do import Memory
 from src.models.dto.request import MemoryCreate, MemoryUpdate
 from src.models.dto.response import GeneralResponse
 from src.service.memory_service import MemoryService
+from src.server.deps import get_current_user_id
 
 router = APIRouter(prefix="/api/memory", tags=["memory"])
 
@@ -20,17 +21,22 @@ def _memory_to_response(m: Memory) -> dict[str, Any]:
 
 
 @router.post("", response_model=GeneralResponse)
-async def create_memory(request: MemoryCreate):
+async def create_memory(
+    request: MemoryCreate,
+    current_user_id: int = Depends(get_current_user_id),
+):
     """
-    创建记忆（记忆与用户绑定，须传 user_id）。
-    - **user_id**: 必填，用户ID（关联 user 表）
+    创建记忆（归属当前登录用户，user_id 由服务端从上下文获取）。
     - **session_id**: 可选，来源会话ID
     - **memory_type**: 记忆类型（fact/preference/summary/schema）
     - **content**: 记忆内容
     - **metadata**: 可选元数据
     """
     try:
-        memory = MemoryService.create(request)
+        # 从上下文注入 user_id，请求体中的 user_id 不再使用
+        create_data = request.model_dump(exclude={"user_id"})
+        create_data["user_id"] = current_user_id
+        memory = MemoryService.create(MemoryCreate(**create_data))
         return GeneralResponse(
             success=True,
             data=_memory_to_response(memory),
@@ -47,23 +53,23 @@ async def list_memories(
     limit: int = Query(100, description="每页数量", ge=1, le=500),
     offset: int = Query(0, description="偏移量", ge=0),
     session_id: Optional[str] = Query(None, description="按会话ID筛选"),
-    user_id: Optional[int] = Query(None, description="按用户ID筛选", gt=0),
     memory_type: Optional[str] = Query(None, description="按记忆类型筛选"),
+    current_user_id: int = Depends(get_current_user_id),
 ):
     """
-    获取记忆列表（按更新时间倒序）。建议按 user_id 筛选以获取对应用户的记忆。
+    获取当前用户的记忆列表（按更新时间倒序）。user_id 从登录上下文获取。
     """
     try:
         items = MemoryService.get_all(
             limit=limit,
             offset=offset,
             session_id=session_id,
-            user_id=user_id,
+            user_id=current_user_id,
             memory_type=memory_type,
         )
         total = MemoryService.count(
             session_id=session_id,
-            user_id=user_id,
+            user_id=current_user_id,
             memory_type=memory_type,
         )
         return GeneralResponse(
