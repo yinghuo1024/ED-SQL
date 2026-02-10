@@ -54,6 +54,32 @@ app = FastAPI(
     version="0.1.0",
 )
 
+
+def _custom_openapi():
+    """在 OpenAPI 中声明 Bearer JWT，使 Swagger UI 显示「Authorize」并支持填入 token。"""
+    if app.openapi_schema is not None:
+        return app.openapi_schema
+    from fastapi.openapi.utils import get_openapi
+    openapi_schema = get_openapi(
+        title=app.title,
+        version=app.version,
+        description=app.description,
+        routes=app.routes,
+    )
+    openapi_schema["components"]["securitySchemes"] = {
+        "BearerAuth": {
+            "type": "http",
+            "scheme": "bearer",
+            "bearerFormat": "JWT",
+            "description": "登录接口返回的 token，填入后请求将自动携带 Authorization: Bearer <token>",
+        }
+    }
+    openapi_schema["security"] = [{"BearerAuth": []}]
+    app.openapi_schema = openapi_schema
+    return app.openapi_schema
+
+
+app.openapi = _custom_openapi
 app.add_exception_handler(Exception, _handle_unhandled_exception)
 
 
