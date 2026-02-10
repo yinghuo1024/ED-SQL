@@ -232,9 +232,14 @@ async def planner(
     
     try:
         # 调用 LLM（单次调用，不使用 agent 的内部循环）
+        tool_call_history = state.get("tool_call_history", [])
         response, usage = await ainvoke_llm_with_usage(llm_with_tools, planner_messages)
         logger.info(f"planner response=%r", response)
-        updated_usage = update_usage_in_state(state, usage)
+        # 仅首次 planner 累加 token；后续 planner 不再累加（coordinator 后已有 2 条 history，故 >= 2 即视为“非首次”）
+        if len(tool_call_history) >= 2:
+            updated_usage = get_usage_from_state(state)
+        else:
+            updated_usage = update_usage_in_state(state, usage)
         
         return {
             "messages": [response],

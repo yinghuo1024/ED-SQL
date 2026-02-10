@@ -7,7 +7,7 @@ BASIC_MODEL:
 
 REASONING_MODEL:
   base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
-  model: qwen3-30b-a3b
+  model: qwen3-vl-235b-a22b-thinking
   api_key: $REASONING_MODEL__api_key
   max_retries: 3 # Maximum number of retries for LLM calls
   stream_usage: true
