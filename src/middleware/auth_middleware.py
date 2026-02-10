@@ -70,7 +70,7 @@ class GlobalAuthMiddleware(BaseHTTPMiddleware):
             )
 
         try:
-            user_id = int(payload["sub"])
+            user_id = int(payload["s"])
         except (KeyError, TypeError, ValueError):
             return JSONResponse(
                 status_code=401,
