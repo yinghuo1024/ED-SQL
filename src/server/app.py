@@ -15,6 +15,8 @@ from src.server.table import router as table_router
 from src.server.column import router as column_router
 from src.server.samples import router as samples_router
 from src.server.schema import router as schema_router
+from src.server.memory import router as memory_router
+from src.server.user import router as user_router
 
 
 logger = logging.getLogger(__name__)
@@ -79,3 +81,5 @@ app.include_router(table_router)
 app.include_router(column_router)
 app.include_router(samples_router)
 app.include_router(schema_router)
+app.include_router(memory_router)
+app.include_router(user_router)

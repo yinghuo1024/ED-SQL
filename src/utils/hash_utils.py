@@ -3,6 +3,24 @@
 """
 import hashlib
 
+# 密码哈希使用的盐（可配置为环境变量以增强安全）
+PASSWORD_SALT = "ed-sql-user-password-salt"
+
+
+def hash_password(plain_password: str) -> str:
+    """
+    对明文密码进行哈希，用于存储或校验。
+    使用 SHA256(盐 + 明文)，与 verify_password 配套使用。
+    """
+    return hashlib.sha256((PASSWORD_SALT + plain_password).encode()).hexdigest()
+
+
+def verify_password(plain_password: str, password_hash: str | None) -> bool:
+    """校验明文密码与存储的哈希是否一致。"""
+    if not password_hash:
+        return False
+    return hash_password(plain_password) == password_hash
+
 
 def hash_uri(uri: str) -> str:
     """

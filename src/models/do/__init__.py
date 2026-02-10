@@ -9,5 +9,7 @@ from .table import Table
 from .column import Column
 from .example import Example
 from .sample import Sample
+from .memory import Memory
+from .user import User
 
-__all__ = ["ChatSession", "ChatMessage", "DataSource", "Table", "Column", "Example", "Sample"]
+__all__ = ["ChatSession", "ChatMessage", "DataSource", "Table", "Column", "Example", "Sample", "Memory", "User"]

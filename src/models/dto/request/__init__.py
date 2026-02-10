@@ -9,6 +9,8 @@ from .table import TableCreate, TableUpdate
 from .column import ColumnCreate, ColumnUpdate
 from .example import ExampleCreate, ExampleUpdate
 from .sample import SampleCreate, SampleUpdate
+from .memory import MemoryCreate, MemoryUpdate
+from .user import UserCreate, UserUpdate, UserLogin
 
 __all__ = [
     "ChatSessionCreate",
@@ -25,4 +27,9 @@ __all__ = [
     "ExampleUpdate",
     "SampleCreate",
     "SampleUpdate",
+    "MemoryCreate",
+    "MemoryUpdate",
+    "UserCreate",
+    "UserUpdate",
+    "UserLogin",
 ]
