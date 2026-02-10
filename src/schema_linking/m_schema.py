@@ -17,7 +17,7 @@ M-Schema 格式用于组织数据库表结构信息，格式如下：
 }
 """
 from dataclasses import dataclass, field
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 
 @dataclass
@@ -113,25 +113,35 @@ class MSchema:
         
         return result_dict
 
+    # 各数据库方言的 SQL 约束说明（用于引导生成兼容 SQL）
+    _DB_TYPE_SQL_HINTS: Dict[str, str] = {
+        "sqlite": "仅使用 SQLite 支持的函数与语法：字符串填充用 SUBSTR('000000000' || col, -9) 替代 LPAD/RPAD；空值用 COALESCE 替代 IFNULL；数值用 CAST(x AS REAL) 或 CAST(x AS INTEGER)。勿使用 LPAD、RPAD、DECIMAL(precision,scale)、IFNULL 等。",
+        "mysql": "",
+        "postgresql": "",
+    }
+
     @staticmethod
     def convert_m_schema_to_prompt(
-        m_schema: Dict[str, Dict], 
+        m_schema: Dict[str, Dict],
         database_name: str,
-        database_description: str
+        database_description: str,
+        database_type: Optional[str] = None,
     ) -> str:
         """
         将 M-Schema 格式转换为提示词格式
-        
+
         Args:
             m_schema: M-Schema 格式
             database_name: 数据库名
             database_description: 数据库描述
+            database_type: 数据库类型（如 sqlite、mysql、postgresql），用于生成方言兼容的 SQL
 
         Returns:
             str: M-Schema 提示词格式
             示例：
                 【DB_ID】financial_asset_management
                 【DB_DESCRIPTION】财务资产管理数据库
+                【DB_TYPE】sqlite
                 【Schema】
                  # Table：table_name，table_name_cn，table_comment
                  [
@@ -139,11 +149,23 @@ class MSchema:
                  ]
         """
         if not m_schema:
-            return f"【DB_ID】{database_name}\n【DB_DESCRIPTION】{database_description}\n【Schema】\n未找到相关的表结构信息。"
-        
+            head = f"【DB_ID】{database_name}\n【DB_DESCRIPTION】{database_description or ''}\n"
+            if database_type:
+                head += f"【DB_TYPE】{database_type}\n"
+                hint = MSchema._DB_TYPE_SQL_HINTS.get(database_type.lower().strip())
+                if hint:
+                    head += f"【SQL约束】{hint}\n"
+            head += "【Schema】\n未找到相关的表结构信息。"
+            return head
+
         prompt_parts = []
         prompt_parts.append(f"【DB_ID】{database_name}")
-        prompt_parts.append(f"【DB_DESCRIPTION】{database_description}")
+        prompt_parts.append(f"【DB_DESCRIPTION】{database_description or ''}")
+        if database_type:
+            prompt_parts.append(f"【DB_TYPE】{database_type}")
+            hint = MSchema._DB_TYPE_SQL_HINTS.get(database_type.lower().strip())
+            if hint:
+                prompt_parts.append(f"【SQL约束】{hint}")
         prompt_parts.append("【Schema】")
         
         for table_name, table_info in m_schema.items():

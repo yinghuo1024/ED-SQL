@@ -442,5 +442,7 @@ class TokenExploratorySchemaLinking():
         datasource = DataSourceService.get_by_id(self.datasource_id)
         # 先将候选转换为 M-Schema 格式，再转换为提示词字符串
         m_schema = MSchema.convert_to_m_schema(new_schema_candidates)
-        state["M_schema_str"] = MSchema.convert_m_schema_to_prompt(m_schema, datasource.database_name, datasource.description)
+        state["M_schema_str"] = MSchema.convert_m_schema_to_prompt(
+            m_schema, datasource.database_name, datasource.description, datasource.type
+        )
         return state
