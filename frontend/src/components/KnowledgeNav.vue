@@ -16,7 +16,6 @@
 import { useRoute } from 'vue-router'
 
 const tabs = [
-  { path: '/knowledge/terms', label: '常用查询解析' },
   { path: '/knowledge/synonyms', label: '同义词解释' },
   { path: '/knowledge/business', label: '业务逻辑解释' },
   { path: '/knowledge/memory', label: '记忆管理' },

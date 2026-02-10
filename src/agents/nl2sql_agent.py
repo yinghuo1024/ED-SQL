@@ -189,16 +189,20 @@ class Nl2SqlAgent(GraphStreaming):
                 ):
                     yield ev
                 streamed_content = "".join(streamed_content_parts)
+                datasource_id = (workflow_config.get("configurable") or {}).get("datasource_id")
                 self._save_stream_conversation(
-                    thread_id, user_query, streamed_content, final_state, user_id=user_id
+                    thread_id, user_query, streamed_content, final_state,
+                    datasource_id=datasource_id, user_id=user_id
                 )
             yield "data: [DONE]\n\n"
 
         except Exception as e:
             self.logger.exception(f"[{thread_id}] Error during graph execution")
             streamed_content = "".join(streamed_content_parts)
+            datasource_id = (workflow_config.get("configurable") or {}).get("datasource_id")
             self._save_stream_conversation(
-                thread_id, user_query, streamed_content, None, error_message=str(e), user_id=user_id
+                thread_id, user_query, streamed_content, None, error_message=str(e),
+                datasource_id=datasource_id, user_id=user_id
             )
             yield self._make_event("error", {
                 "thread_id": thread_id,
@@ -239,12 +243,14 @@ class Nl2SqlAgent(GraphStreaming):
         final_state: Optional[dict],
         *,
         error_message: Optional[str] = None,
+        datasource_id: Optional[int] = None,
         user_id: Optional[int] = None,
     ) -> None:
         """
         仅用于流式对话：将用户问题与助手回复保存到 chat_session 和 chat_message。
         streamed_content: 流式输出的完整文本，作为 assistant 的 content。
         final_state: 流结束时的 state，序列化后作为 assistant 的 message_metadata。
+        datasource_id: 若传入则新建/绑定会话到该数据源。
         user_id: 若传入则新建会话时绑定该用户。
         """
         try:
@@ -254,6 +260,8 @@ class Nl2SqlAgent(GraphStreaming):
                 create_payload: Dict[str, Any] = {"id": thread_id, "title": title or "新对话"}
                 if user_id is not None:
                     create_payload["user_id"] = user_id
+                if datasource_id is not None:
+                    create_payload["datasource_id"] = datasource_id
                 ChatSessionService.create(ChatSessionCreate(**create_payload))
             ChatMessageService.create(
                 ChatMessageCreate(

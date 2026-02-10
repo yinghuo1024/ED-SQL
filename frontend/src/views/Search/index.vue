@@ -3,7 +3,7 @@
     <div class="max-w-2xl mx-auto">
       <div class="mb-8">
         <h1 class="text-2xl font-bold mb-2 page-title">搜索对话</h1>
-        <p class="text-sm page-subtitle">按关键词搜索历史对话内容</p>
+        <p class="text-sm page-subtitle">按关键词搜索历史对话内容（搜索消息内容）</p>
       </div>
 
       <div class="search-box mb-8">
@@ -13,13 +13,16 @@
           size="large"
           clearable
           class="search-input"
+          :disabled="loading"
           @keyup.enter="doSearch"
         >
           <template #prefix>
             <el-icon class="search-icon"><Search /></el-icon>
           </template>
           <template #append>
-            <el-button :icon="Search" @click="doSearch" class="search-btn">搜索</el-button>
+            <el-button :icon="Search" @click="doSearch" class="search-btn" :loading="loading">
+              搜索
+            </el-button>
           </template>
         </el-input>
       </div>
@@ -33,11 +36,36 @@
       <div v-else-if="!keyword.trim()" class="empty-hint text-center py-16">
         <p class="text-sm">请输入搜索关键词</p>
       </div>
-      <div v-else class="search-result soft-card p-8 text-center">
-        <p class="text-sm mb-6 result-text">
-          暂无对话记录或搜索接口未接入，请先发起对话。
-        </p>
+      <div v-else-if="loading" class="empty-hint text-center py-16">
+        <el-icon class="is-loading" :size="32"><Loading /></el-icon>
+        <p class="text-sm mt-4">搜索中…</p>
+      </div>
+      <div v-else-if="error" class="search-result soft-card p-8 text-center">
+        <p class="text-sm mb-6 result-text error-text">{{ error }}</p>
+        <el-button type="primary" size="large" @click="doSearch">重试</el-button>
+      </div>
+      <div v-else-if="results.length === 0" class="search-result soft-card p-8 text-center">
+        <p class="text-sm mb-6 result-text">未找到包含「{{ keyword }}」的对话内容。</p>
         <el-button type="primary" size="large" @click="goToChat">前往对话</el-button>
+      </div>
+      <div v-else class="search-result-list">
+        <p class="result-summary text-sm mb-4">
+          共 {{ total }} 条匹配消息
+        </p>
+        <div
+          v-for="hit in results"
+          :key="hit.message.id"
+          class="result-item soft-card p-4 mb-3 cursor-pointer"
+          @click="openChat(hit.session_id)"
+        >
+          <div class="result-item-header flex items-center gap-2 mb-2">
+            <span class="session-title font-medium truncate">{{ hit.session_title || '未命名对话' }}</span>
+            <el-tag size="small" :type="hit.message.role === 'user' ? 'primary' : 'info'">
+              {{ hit.message.role === 'user' ? '用户' : '助手' }}
+            </el-tag>
+          </div>
+          <p class="result-item-content text-sm">{{ hit.message.content }}</p>
+        </div>
       </div>
     </div>
   </div>
@@ -46,14 +74,40 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { Search } from '@element-plus/icons-vue'
+import { Search, Loading } from '@element-plus/icons-vue'
+import { searchChatMessages, type ChatMessageSearchHit } from '@/api/chat'
 
 const router = useRouter()
 const keyword = ref('')
 const searched = ref(false)
+const loading = ref(false)
+const error = ref('')
+const results = ref<ChatMessageSearchHit[]>([])
+const total = ref(0)
 
-function doSearch() {
+async function doSearch() {
+  if (!keyword.value.trim()) {
+    searched.value = true
+    return
+  }
   searched.value = true
+  loading.value = true
+  error.value = ''
+  results.value = []
+  total.value = 0
+  try {
+    const res = await searchChatMessages(keyword.value.trim(), 50, 0)
+    results.value = res.items
+    total.value = res.total
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '搜索失败，请重试'
+  } finally {
+    loading.value = false
+  }
+}
+
+function openChat(sessionId: string) {
+  router.push({ path: '/chat', query: { session_id: sessionId } })
 }
 
 function goToChat() {
@@ -145,5 +199,36 @@ function goToChat() {
 
 .result-text {
   color: var(--text-muted);
+
+  &.error-text {
+    color: var(--el-color-danger);
+  }
+}
+
+.result-summary {
+  color: var(--text-secondary);
+}
+
+.search-result-list {
+  .result-item {
+    border-radius: var(--radius-xl);
+    transition: background-color 0.2s;
+
+    &:hover {
+      background: var(--bg-hover, rgba(0, 0, 0, 0.04));
+    }
+  }
+
+  .session-title {
+    max-width: 240px;
+  }
+
+  .result-item-content {
+    color: var(--text-secondary);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
 }
 </style>

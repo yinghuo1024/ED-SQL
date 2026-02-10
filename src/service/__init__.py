@@ -7,7 +7,6 @@ from .datasource_service import DataSourceService
 from .table_service import TableService
 from .column_service import ColumnService
 from .sample_service import SampleService
-from .example_service import ExampleService
 from .schema_service import SchemaService
 from .schema_vectorization_service import SchemaVectorizationService
 from .schema_retrieval_service import SchemaRetrievalService
@@ -19,7 +18,6 @@ __all__ = [
     "TableService",
     "ColumnService",
     "SampleService",
-    "ExampleService",
     "SchemaService",
     "SchemaVectorizationService",
     "SchemaRetrievalService",

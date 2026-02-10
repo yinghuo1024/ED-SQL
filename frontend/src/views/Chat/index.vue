@@ -31,15 +31,15 @@
 
     <!-- 消息区域 -->
     <div class="chat-messages flex-1 overflow-y-auto" ref="messagesContainer">
-      <div class="messages-inner max-w-3xl mx-auto px-4 py-8">
+      <div class="messages-inner max-w-3xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
         <!-- 空状态 -->
         <div
           v-if="chatStore.messages.length === 0 && chatStore.currentDatabase === 'financial_asset_management'"
-          class="empty-chatgpt flex flex-col items-center pt-16 pb-8"
+          class="empty-chatgpt flex flex-col items-center pt-12 sm:pt-16 pb-8"
         >
-          <h1 class="text-3xl font-bold mb-3 empty-title">今天我能帮您做什么？</h1>
-          <p class="mb-10 empty-subtitle">选择一个问题开始，或在下方输入您的问题</p>
-          <div class="suggestions flex flex-wrap justify-center gap-3 max-w-2xl">
+          <h1 class="text-2xl sm:text-3xl font-bold mb-2 sm:mb-3 empty-title">今天我能帮您做什么？</h1>
+          <p class="mb-8 sm:mb-10 text-sm sm:text-base empty-subtitle">选择一个问题开始，或在下方输入您的问题</p>
+          <div class="suggestions flex flex-wrap justify-center gap-2 sm:gap-3 max-w-2xl px-2">
             <button
               v-for="(question, index) in recommendedQuestions"
               :key="index"
@@ -53,33 +53,33 @@
 
         <div
           v-else-if="chatStore.messages.length === 0"
-          class="empty-state flex flex-col items-center justify-center py-24"
+          class="empty-state flex flex-col items-center justify-center py-16 sm:py-24 px-4"
         >
-          <h2 class="text-xl font-semibold mb-2 empty-title">开始您的数据分析</h2>
-          <p class="text-sm empty-subtitle">请先选择数据库，然后输入您的问题</p>
+          <h2 class="text-lg sm:text-xl font-semibold mb-2 empty-title">开始您的数据分析</h2>
+          <p class="text-sm empty-subtitle text-center">请先选择数据库，然后输入您的问题</p>
         </div>
 
         <!-- 消息列表 -->
         <template v-else>
           <div
-            v-for="message in chatStore.messages"
+            v-for="(message, index) in chatStore.messages"
             :key="message.id"
-            class="message-block py-6"
+            class="message-block"
             :class="message.role === 'user' ? 'message-user' : 'message-assistant'"
           >
-            <div class="flex gap-4 max-w-3xl" :class="{ 'flex-row-reverse': message.role === 'user' }">
+            <div class="message-row flex gap-3 sm:gap-4 max-w-3xl" :class="{ 'flex-row-reverse': message.role === 'user' }">
               <!-- 头像 -->
               <div
-                class="avatar flex-shrink-0 w-9 h-9 rounded-xl flex items-center justify-center"
+                class="avatar flex-shrink-0 w-8 h-8 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center"
                 :class="message.role === 'user' ? 'avatar-user' : 'avatar-assistant'"
               >
-                <el-icon :size="16" class="text-white">
+                <el-icon :size="15" class="text-white sm:scale-100 scale-90">
                   <UserFilled v-if="message.role === 'user'" />
                   <Service v-else />
                 </el-icon>
               </div>
               <!-- 内容 -->
-              <div class="message-body flex-1 min-w-0" :class="{ 'flex justify-end': message.role === 'user' }">
+              <div class="message-body flex-1 min-w-0" :class="{ 'flex flex-col items-end': message.role === 'user' }">
                 <div
                   class="message-bubble text-[15px] leading-relaxed"
                   :class="message.role === 'user' ? 'bubble-user' : 'bubble-assistant'"
@@ -95,51 +95,40 @@
                       @click="toggleThink(message.id)"
                     >
                       <span class="flex items-center gap-2">
-                        <el-icon class="transition-transform" :class="{ 'rotate-90': thinkExpanded[message.id] }">
+                        <el-icon class="transition-transform duration-200" :class="{ 'rotate-90': thinkExpanded[message.id] }">
                           <ArrowRight />
                         </el-icon>
                         <span>思考过程</span>
                       </span>
                     </button>
-                    <div v-show="thinkExpanded[message.id]" class="think-body">
-                      <div
-                        class="think-content"
-                        v-html="renderThinkContent(getThinkContent(message))"
-                      ></div>
-                    </div>
+                    <transition name="think-expand">
+                      <div v-show="thinkExpanded[message.id]" class="think-body">
+                        <div
+                          class="think-content"
+                          v-html="renderThinkContent(getThinkContent(message))"
+                        ></div>
+                      </div>
+                    </transition>
                   </div>
                   <div
                     v-if="getDisplayContent(message)"
                     class="message-text markdown-content"
                     v-html="renderMarkdown(getDisplayContent(message))"
                   ></div>
-                </div>
-                <div class="flex items-center gap-2 mt-2" :class="{ 'justify-end': message.role === 'user' }">
-                  <span class="text-xs message-time">{{ formatTime(message.timestamp) }}</span>
-                  <el-button
-                    v-if="message.role === 'assistant' && message.enforce_report && message.isCompleted && message.content"
-                    :icon="Download"
-                    size="small"
-                    text
-                    class="download-btn"
-                    @click="downloadReport(message)"
+                  <!-- 加载中：仅在最有一条助手消息且无内容时显示，避免出现两个头像 -->
+                  <div
+                    v-if="message.role === 'assistant' && isLastMessage(index) && chatStore.isLoading"
+                    class="flex items-center gap-1.5 py-1"
                   >
-                    下载报告
-                  </el-button>
+                    <span class="loading-dot"></span>
+                    <span class="loading-dot"></span>
+                    <span class="loading-dot"></span>
+                  </div>
+                </div>
+                <div class="message-meta flex items-center gap-2 mt-1.5" :class="{ 'flex-row-reverse': message.role === 'user' }">
+                  <span class="text-xs message-time">{{ formatTime(message.timestamp) }}</span>
                 </div>
               </div>
-            </div>
-          </div>
-
-          <!-- 加载中 -->
-          <div v-if="chatStore.isLoading" class="loading-row flex items-center gap-4 py-6">
-            <div class="avatar-assistant w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0">
-              <el-icon :size="16" class="text-white"><Service /></el-icon>
-            </div>
-            <div class="flex items-center gap-1.5">
-              <span class="loading-dot"></span>
-              <span class="loading-dot"></span>
-              <span class="loading-dot"></span>
             </div>
           </div>
         </template>
@@ -147,17 +136,17 @@
     </div>
 
     <!-- 输入区 -->
-    <div class="chat-input flex-shrink-0 px-4 py-5">
+    <div class="chat-input flex-shrink-0 px-4 py-4 sm:py-5">
       <div class="max-w-3xl mx-auto">
-        <div class="input-wrapper soft-card">
-          <div class="flex items-end gap-3 p-3">
+        <div class="input-wrapper">
+          <div class="input-inner flex items-end gap-3 p-3 sm:p-4">
             <div class="flex-1 min-w-0">
               <el-input
                 v-model="inputMessage"
                 type="textarea"
                 :rows="1"
                 :autosize="{ minRows: 1, maxRows: 8 }"
-                placeholder="发送消息..."
+                placeholder="输入问题，按 Enter 发送..."
                 :disabled="!chatStore.currentDatabase || chatStore.isLoading"
                 @keydown.enter.exact.prevent="handleSendMessage"
                 @keydown.enter.shift.exact="() => {}"
@@ -181,7 +170,7 @@
             />
           </div>
         </div>
-        <div class="mt-3 flex items-center justify-end flex-wrap gap-2 px-1">
+        <div class="mt-2 flex items-center justify-end flex-wrap gap-2 px-1">
           <span class="text-xs hint-text">Shift + Enter 换行</span>
         </div>
       </div>
@@ -193,22 +182,16 @@
 import { ref, nextTick, onMounted, watch, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useChatStore } from '@/stores/chat'
-import { sendChatMessageStream } from '@/api/chat'
+import { sendChatMessageStream, listChatMessages, getChatSession } from '@/api/chat'
 import { getDataSources } from '@/api/datasource'
 import { marked } from 'marked'
 import {
-  Refresh,
-  ChatDotRound,
   UserFilled,
   Service,
-  DocumentCopy,
-  Loading,
   Promotion,
   Warning,
   ArrowRight,
   ArrowDown,
-  QuestionFilled,
-  Download,
 } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 
@@ -351,6 +334,8 @@ const handleDatabaseSelect = (db: { name: string; label: string; id?: number }) 
   chatStore.setDatabase(db.name, db.id)
 }
 
+const isLastMessage = (index: number) => index === chatStore.messages.length - 1
+
 const scrollToBottom = () => {
   nextTick(() => {
     if (messagesContainer.value) {
@@ -370,8 +355,8 @@ const handleSendMessage = async () => {
   if (!inputMessage.value.trim() || !chatStore.currentDatabase) {
     return
   }
-  if (chatStore.chatMode === 'nl2sql' && !chatStore.currentDatasourceId) {
-    ElMessage.warning('请先从顶部下拉选择数据源（nl2sql 模式需要数据源 ID）')
+  if (!chatStore.currentDatasourceId) {
+    ElMessage.warning('请先从顶部下拉选择数据源')
     return
   }
 
@@ -389,12 +374,9 @@ const handleSendMessage = async () => {
     chatStore.generateNewThreadId()
   }
 
-  const enforceReport = chatStore.chatMode === 'agent' && chatStore.agentSubMode === 'report'
-  
   chatStore.addMessage({
     role: 'assistant',
     content: '',
-    enforce_report: enforceReport,
   })
 
   chatStore.setLoading(true)
@@ -404,8 +386,7 @@ const handleSendMessage = async () => {
       query: userMessage,
       database_name: chatStore.currentDatabase,
       thread_id: chatStore.currentThreadId,
-      enforce_report: enforceReport,
-      ...(chatStore.chatMode === 'nl2sql' ? { datasource_id: chatStore.currentDatasourceId } : {}),
+      ...(chatStore.currentDatasourceId != null ? { datasource_id: chatStore.currentDatasourceId } : {}),
     }
     cancelStream = sendChatMessageStream(
       chatStore.chatMode,
@@ -471,96 +452,8 @@ const handleNewChat = () => {
   chatStore.clearMessages()
   chatStore.generateNewThreadId()
   inputMessage.value = ''
+  router.replace({ path: '/chat', query: {} })
   ElMessage.success('已开始新对话')
-}
-
-const copyToClipboard = async (text: string) => {
-  try {
-    await navigator.clipboard.writeText(text)
-    ElMessage.success('已复制到剪贴板')
-  } catch (error) {
-    ElMessage.error('复制失败')
-  }
-}
-
-const removeLeadingSqlBlock = (content: string): string => {
-  if (!content) return content
-  const leadingSqlPattern = /^```(?:sql)?\s*\n?[\s\S]*?```\s*\n?/i
-  return content.replace(leadingSqlPattern, '').trim()
-}
-
-const extractTitleFromContent = (content: string): string | null => {
-  if (!content) return null
-  const cleanContent = removeLeadingSqlBlock(content)
-  const lines = cleanContent.split('\n')
-  for (const line of lines) {
-    const trimmed = line.trim()
-    const h1Match = trimmed.match(/^#\s+(.+)$/)
-    if (h1Match) {
-      return h1Match[1].trim()
-    }
-  }
-  return null
-}
-
-const sanitizeFileName = (filename: string): string => {
-  return filename
-    .replace(/[<>:"/\\|?*]/g, '')
-    .replace(/\s+/g, '_')
-    .replace(/_{2,}/g, '_')
-    .trim()
-    .slice(0, 100)
-}
-
-const downloadReport = (message: any) => {
-  if (!message.content) {
-    ElMessage.warning('报告内容为空，无法下载')
-    return
-  }
-
-  if (!message.isCompleted) {
-    ElMessage.warning('报告尚未生成完成，请稍候')
-    return
-  }
-
-  try {
-    let filename = '数据分析报告.md'
-    const title = extractTitleFromContent(message.content)
-    if (title && title.trim()) {
-      const sanitizedTitle = sanitizeFileName(title)
-      if (sanitizedTitle) {
-        filename = `${sanitizedTitle}.md`
-      }
-    }
-    
-    if (filename === '数据分析报告.md') {
-      const date = new Date(message.timestamp)
-      const year = date.getFullYear()
-      const month = String(date.getMonth() + 1).padStart(2, '0')
-      const day = String(date.getDate()).padStart(2, '0')
-      const hours = String(date.getHours()).padStart(2, '0')
-      const minutes = String(date.getMinutes()).padStart(2, '0')
-      const seconds = String(date.getSeconds()).padStart(2, '0')
-      filename = `数据分析报告_${year}${month}${day}_${hours}${minutes}${seconds}.md`
-    }
-    
-    const content = removeLeadingSqlBlock(message.content)
-    const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = filename
-    link.style.display = 'none'
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    URL.revokeObjectURL(url)
-    
-    ElMessage.success('报告下载成功')
-  } catch (error: any) {
-    console.error('Download error:', error)
-    ElMessage.error(`下载失败: ${error.message}`)
-  }
 }
 
 const recommendedQuestions = [
@@ -622,9 +515,65 @@ const formatTime = (timestamp: number) => {
   }
 }
 
+/** 根据路由 session_id 加载对话历史，并将会话绑定的数据源设为当前选中的数据库（不清消息、不改 threadId） */
+async function loadHistoryForSession(sessionId: string) {
+  chatStore.setCurrentThreadId(sessionId)
+  try {
+    const session = await getChatSession(sessionId).catch(() => null)
+    if (session?.datasource_id != null) {
+      const list = await getDataSources()
+      if (list.length > 0) {
+        chatStore.setAvailableDatabases(
+          list.map((ds) => ({
+            name: ds.name,
+            label: ds.database_name || ds.name,
+            id: ds.id,
+          }))
+        )
+      }
+      const ds = list.find((d) => d.id === session.datasource_id)
+      if (ds) {
+        chatStore.setDatasourceOnly(ds.name, session.datasource_id)
+      } else {
+        chatStore.setDatasourceOnly('', session.datasource_id)
+      }
+    }
+    const res = await listChatMessages(sessionId, 100, 0)
+    const items = res.items || []
+    chatStore.setMessagesFromHistory(
+      items.map((m) => ({
+        role: m.role,
+        content: m.content || '',
+        create_time: m.create_time,
+      }))
+    )
+  } catch (e) {
+    console.error('加载对话历史失败:', e)
+    chatStore.clearMessages()
+  }
+}
+
+watch(
+  () => route.query.session_id,
+  async (sessionId) => {
+    if (sessionId && typeof sessionId === 'string') {
+      await loadHistoryForSession(sessionId)
+    } else {
+      chatStore.clearMessages()
+      chatStore.generateNewThreadId()
+    }
+  },
+  { immediate: false }
+)
+
 onMounted(async () => {
-  if (!chatStore.currentThreadId) {
-    chatStore.generateNewThreadId()
+  const sessionId = route.query.session_id
+  if (sessionId && typeof sessionId === 'string') {
+    await loadHistoryForSession(sessionId)
+  } else {
+    if (!chatStore.currentThreadId) {
+      chatStore.generateNewThreadId()
+    }
   }
   try {
     const list = await getDataSources()
@@ -744,21 +693,19 @@ onMounted(async () => {
 }
 
 .suggestion-chip {
-  padding: 12px 18px;
-  border-radius: var(--radius-full);
-  background: var(--bg-card);
+  padding: 10px 16px;
+  border-radius: 9999px;
+  background: var(--bg-card, var(--bg-secondary));
   border: 1px solid var(--border-light);
-  font-size: 14px;
+  font-size: 13px;
   color: var(--text-body);
   cursor: pointer;
-  transition: all 0.2s ease;
-  box-shadow: var(--shadow-sm);
-  
+  transition: border-color 0.2s ease, color 0.2s ease, background 0.2s ease;
+
   &:hover {
     border-color: var(--brand);
     color: var(--brand);
     background: var(--brand-light);
-    box-shadow: var(--shadow-md);
   }
 }
 
@@ -766,26 +713,37 @@ onMounted(async () => {
    消息块
    ======================================== */
 .message-block {
-  animation: messageIn 0.3s ease-out;
+  padding: 1rem 0;
+  animation: messageIn 0.25s ease-out;
 }
 
-.message-user {
-  background: var(--bg-secondary);
-  margin: 0 -1rem;
-  padding-left: 1rem;
-  padding-right: 1rem;
-  border-radius: var(--radius-xl);
+.message-block + .message-block {
+  padding-top: 0.25rem;
+}
+
+.message-row {
+  margin: 0 auto;
 }
 
 @keyframes messageIn {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
     transform: translateY(0);
   }
+}
+
+/* 思考块展开动画 */
+.think-expand-enter-active,
+.think-expand-leave-active {
+  transition: opacity 0.2s ease;
+}
+.think-expand-enter-from,
+.think-expand-leave-to {
+  opacity: 0;
 }
 
 /* ========================================
@@ -812,16 +770,17 @@ onMounted(async () => {
 .bubble-user {
   background: linear-gradient(135deg, var(--brand) 0%, var(--accent-purple) 100%);
   color: #fff;
-  padding: 14px 18px;
-  border-radius: var(--radius-xl);
-  border-bottom-right-radius: var(--radius-sm);
-  max-width: 85%;
-  box-shadow: var(--shadow-md);
+  padding: 12px 16px;
+  border-radius: 16px;
+  border-bottom-right-radius: 4px;
+  max-width: min(85%, 420px);
+  box-shadow: var(--shadow-sm);
 }
 
 .bubble-assistant {
   color: var(--text-body);
-  padding-left: 0;
+  padding: 2px 0;
+  max-width: 100%;
 }
 
 /* ========================================
@@ -871,6 +830,10 @@ onMounted(async () => {
   color: var(--text-muted);
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.message-meta {
+  min-height: 20px;
 }
 
 /* ========================================
@@ -1041,11 +1004,14 @@ onMounted(async () => {
 }
 
 .input-wrapper {
-  border-radius: var(--radius-2xl);
-  transition: all 0.2s ease;
-  
+  border: 1px solid var(--border-light);
+  border-radius: 20px;
+  background: var(--bg-card, var(--bg-secondary));
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+
   &:focus-within {
-    box-shadow: var(--shadow-lg), 0 0 0 2px var(--brand-light);
+    border-color: var(--brand);
+    box-shadow: 0 0 0 2px var(--brand-light);
   }
 }
 
@@ -1091,13 +1057,5 @@ onMounted(async () => {
 
 .hint-text {
   color: var(--text-muted);
-}
-
-.download-btn {
-  color: var(--text-muted);
-  
-  &:hover {
-    color: var(--brand);
-  }
 }
 </style>

@@ -14,7 +14,8 @@ CREATE TABLE `chat_message`  (
   `message_type` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT 'text' COMMENT '消息类型：text-文本，sql-SQL查询，result-查询结果，error-错误',
   `metadata` json NULL COMMENT '元数据（JSON格式）',
   `create_time` timestamp NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-  PRIMARY KEY (`id`) USING BTREE
+  PRIMARY KEY (`id`) USING BTREE,
+  INDEX `idx_chat_message_session_create_time`(`session_id`, `create_time`) USING BTREE
 ) ENGINE = InnoDB AUTO_INCREMENT = 1 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '聊天消息表' ROW_FORMAT = DYNAMIC;
 
 -- ----------------------------
@@ -27,9 +28,11 @@ CREATE TABLE `chat_session`  (
   `status` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT 'active' COMMENT '状态：active-活跃，archived-归档，deleted-已删除',
   `is_pinned` tinyint NULL DEFAULT 0 COMMENT '是否置顶：0-否，1-是',
   `user_id` bigint NULL DEFAULT NULL COMMENT '用户ID',
+  `datasource_id` int NULL DEFAULT NULL COMMENT '绑定数据源ID（该会话下的 NL2SQL 均针对此数据源）',
   `create_time` timestamp NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `update_time` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-  PRIMARY KEY (`id`) USING BTREE
+  PRIMARY KEY (`id`) USING BTREE,
+  INDEX `idx_chat_session_datasource_id`(`datasource_id`) USING BTREE
 ) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '聊天会话表' ROW_FORMAT = DYNAMIC;
 
 -- ----------------------------
@@ -77,20 +80,6 @@ CREATE TABLE `datasource`  (
   PRIMARY KEY (`id`) USING BTREE,
   INDEX `idx_datasource_user_id`(`user_id`) USING BTREE
 ) ENGINE = InnoDB AUTO_INCREMENT = 5 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '数据源表' ROW_FORMAT = DYNAMIC;
-
--- ----------------------------
--- Table structure for examples
--- ----------------------------
-DROP TABLE IF EXISTS `examples`;
-CREATE TABLE `examples`  (
-  `id` int NOT NULL AUTO_INCREMENT COMMENT '示例ID',
-  `database_name` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL COMMENT '数据库名称',
-  `query` text CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL COMMENT '查询语句',
-  `sql` text CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL COMMENT 'SQL语句',
-  `created_at` datetime NULL DEFAULT NULL COMMENT '创建时间',
-  `updated_at` datetime NULL DEFAULT NULL COMMENT '更新时间',
-  PRIMARY KEY (`id`) USING BTREE
-) ENGINE = InnoDB AUTO_INCREMENT = 280 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '示例表' ROW_FORMAT = DYNAMIC;
 
 -- ----------------------------
 -- Table structure for samples

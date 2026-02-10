@@ -3,11 +3,205 @@
  */
 import { request } from '@/utils/request'
 
+const API_BASE_URL = '/api'
+
+/** 会话列表项（与后端 chat_session 一致） */
+export interface ChatSessionItem {
+  id: string
+  title: string
+  status?: string
+  is_pinned?: number
+  user_id?: number
+  /** 绑定数据源 ID，该会话下的 NL2SQL 均针对此数据源 */
+  datasource_id?: number | null
+  create_time?: string
+  update_time?: string
+}
+
+/** 会话列表响应 */
+export interface ChatSessionListResponse {
+  items: ChatSessionItem[]
+  total: number
+}
+
+/** 单条消息（与后端 chat_message 一致） */
+export interface ChatMessageItem {
+  id: number
+  session_id: string
+  role: string
+  content: string
+  message_type?: string
+  message_metadata?: Record<string, unknown>
+  create_time?: string
+}
+
+/** 消息列表响应 */
+export interface ChatMessageListResponse {
+  items: ChatMessageItem[]
+  total: number
+}
+
+/** 按消息内容搜索：单条结果（消息 + 会话信息） */
+export interface ChatMessageSearchHit {
+  message: ChatMessageItem
+  session_id: string
+  session_title: string
+}
+
+/** 按消息内容搜索响应 */
+export interface ChatMessageSearchResponse {
+  items: ChatMessageSearchHit[]
+  total: number
+}
+
+/** 通用接口返回 data 结构 */
+interface ApiDataResponse<T> {
+  success: boolean
+  message: string
+  data?: T
+}
+
+/**
+ * 获取当前用户的会话列表（对话历史）
+ */
+export async function listChatSessions(
+  limit = 100,
+  offset = 0
+): Promise<ChatSessionListResponse> {
+  const url = `${API_BASE_URL}/chat/session?limit=${limit}&offset=${offset}`
+  const response = await request(url, { method: 'GET' })
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ detail: '请求失败' }))
+    throw new Error(error.detail || `HTTP error! status: ${response.status}`)
+  }
+  const json: ApiDataResponse<ChatSessionListResponse> = await response.json()
+  if (!json.success || !json.data) {
+    throw new Error(json.message || '获取会话列表失败')
+  }
+  return json.data
+}
+
+/**
+ * 根据会话 ID 获取消息列表（对话历史消息）
+ */
+export async function listChatMessages(
+  sessionId: string,
+  limit = 100,
+  offset = 0
+): Promise<ChatMessageListResponse> {
+  const url = `${API_BASE_URL}/chat/message/session/${encodeURIComponent(sessionId)}?limit=${limit}&offset=${offset}`
+  const response = await request(url, { method: 'GET' })
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ detail: '请求失败' }))
+    throw new Error(error.detail || `HTTP error! status: ${response.status}`)
+  }
+  const json: ApiDataResponse<ChatMessageListResponse> = await response.json()
+  if (!json.success || !json.data) {
+    throw new Error(json.message || '获取消息列表失败')
+  }
+  return json.data
+}
+
+/**
+ * 按消息内容关键词搜索对话（只搜索 message 的 content）
+ */
+export async function searchChatMessages(
+  keyword: string,
+  limit = 50,
+  offset = 0
+): Promise<ChatMessageSearchResponse> {
+  const q = new URLSearchParams({
+    keyword: keyword.trim(),
+    limit: String(limit),
+    offset: String(offset),
+  })
+  const response = await request(`${API_BASE_URL}/chat/message/search?${q.toString()}`, {
+    method: 'GET',
+  })
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ detail: '请求失败' }))
+    throw new Error(error.detail || `HTTP error! status: ${response.status}`)
+  }
+  const json: ApiDataResponse<ChatMessageSearchResponse> = await response.json()
+  if (!json.success || !json.data) {
+    throw new Error(json.message || '搜索失败')
+  }
+  return json.data
+}
+
+/**
+ * 根据会话 ID 获取会话详情
+ */
+export async function getChatSession(sessionId: string): Promise<ChatSessionItem> {
+  const response = await request(`${API_BASE_URL}/chat/session/${encodeURIComponent(sessionId)}`, {
+    method: 'GET',
+  })
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ detail: '请求失败' }))
+    throw new Error(error.detail || `HTTP error! status: ${response.status}`)
+  }
+  const json: ApiDataResponse<ChatSessionItem> = await response.json()
+  if (!json.success || !json.data) {
+    throw new Error(json.message || '获取会话详情失败')
+  }
+  return json.data
+}
+
+/** 更新会话请求体（只传要更新的字段） */
+export interface ChatSessionUpdatePayload {
+  title?: string
+  status?: string
+  is_pinned?: number
+}
+
+/**
+ * 更新会话（标题等）
+ */
+export async function updateChatSession(
+  sessionId: string,
+  payload: ChatSessionUpdatePayload
+): Promise<ChatSessionItem> {
+  const response = await request(
+    `${API_BASE_URL}/chat/session/${encodeURIComponent(sessionId)}`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }
+  )
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ detail: '请求失败' }))
+    throw new Error(error.detail || `HTTP error! status: ${response.status}`)
+  }
+  const json: ApiDataResponse<ChatSessionItem> = await response.json()
+  if (!json.success || !json.data) {
+    throw new Error(json.message || '更新会话失败')
+  }
+  return json.data
+}
+
+/**
+ * 删除会话
+ */
+export async function deleteChatSession(sessionId: string): Promise<void> {
+  const response = await request(
+    `${API_BASE_URL}/chat/session/${encodeURIComponent(sessionId)}`,
+    { method: 'DELETE' }
+  )
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ detail: '请求失败' }))
+    throw new Error(error.detail || `HTTP error! status: ${response.status}`)
+  }
+  const json = await response.json()
+  if (!json.success) {
+    throw new Error(json.message || '删除会话失败')
+  }
+}
+
 export interface ChatRequest {
   query: string
   database_name: string
   thread_id: string
-  enforce_report?: boolean
   /** nl2sql 流式/非流式接口必填：数据源 ID */
   datasource_id?: number
 }
@@ -19,18 +213,16 @@ export interface ChatResponse {
   error?: string
 }
 
-const API_BASE_URL = '/api'
-
 /**
  * 发送 nl2sql 对话请求（非流式）
  */
-export async function sendNl2SqlChatMessage(request: ChatRequest): Promise<ChatResponse> {
+export async function sendNl2SqlChatMessage(req: ChatRequest): Promise<ChatResponse> {
   const body: Record<string, unknown> = {
-    query: request.query,
-    thread_id: request.thread_id,
-    datasource_id: request.datasource_id,
+    query: req.query,
+    thread_id: req.thread_id,
+    datasource_id: req.datasource_id,
   }
-  if (request.datasource_id == null) {
+  if (req.datasource_id == null) {
     throw new Error('nl2sql 接口需要提供 datasource_id')
   }
   const response = await request(`${API_BASE_URL}/nl2sql/chat`, {
@@ -53,7 +245,7 @@ export async function sendNl2SqlChatMessage(request: ChatRequest): Promise<ChatR
  * 发送 data_agent 对话请求（流式响应）
  */
 export function sendDataAgentChatMessageStream(
-  request: ChatRequest,
+  req: ChatRequest,
   onMessage: (chunk: string) => void,
   onError?: (error: Error) => void,
   onComplete?: () => void
@@ -65,7 +257,7 @@ export function sendDataAgentChatMessageStream(
     headers: {
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify(request),
+    body: JSON.stringify(req),
     signal: abortController.signal,
   })
     .then(async (response) => {
@@ -154,7 +346,7 @@ interface StreamEventData {
  * - 支持的事件类型：message_chunk, tool_calls, tool_call_chunks, tool_call_result, interrupt, error
  */
 export function sendNl2SqlChatMessageStream(
-  request: ChatRequest,
+  req: ChatRequest,
   onMessage: (chunk: string) => void,
   onError?: (error: Error) => void,
   onComplete?: () => void
@@ -162,11 +354,11 @@ export function sendNl2SqlChatMessageStream(
   const abortController = new AbortController()
 
   const body: Record<string, unknown> = {
-    query: request.query,
-    thread_id: request.thread_id,
-    datasource_id: request.datasource_id,
+    query: req.query,
+    thread_id: req.thread_id,
+    datasource_id: req.datasource_id,
   }
-  if (request.datasource_id == null) {
+  if (req.datasource_id == null) {
     onError?.(new Error('nl2sql 流式接口需要提供 datasource_id，请先选择数据源'))
     return () => {}
   }
@@ -338,19 +530,16 @@ function processEventBuffer(eventBuffer: string, onMessage: (chunk: string) => v
 /**
  * 统一的对话请求函数（流式响应）
  * 首页「运行」跳转对话页后发送首条消息即使用此函数，nl2sql 模式对接 POST /api/nl2sql/chat/stream
- * 根据模式自动选择调用 data_agent 或 nl2sql 接口
+ * 后端目前仅实现 nl2sql 流式接口，agent 模式暂用 nl2sql 接口
  */
 export function sendChatMessageStream(
-  mode: 'agent' | 'nl2sql',
-  request: ChatRequest,
+  _mode: 'agent' | 'nl2sql',
+  req: ChatRequest,
   onMessage: (chunk: string) => void,
   onError?: (error: Error) => void,
   onComplete?: () => void
 ): () => void {
-  if (mode === 'agent') {
-    return sendDataAgentChatMessageStream(request, onMessage, onError, onComplete)
-  } else {
-    return sendNl2SqlChatMessageStream(request, onMessage, onError, onComplete)
-  }
+  // 后端未实现 /api/data_agent/chat/stream，统一走 nl2sql 流式接口（需 req.datasource_id）
+  return sendNl2SqlChatMessageStream(req, onMessage, onError, onComplete)
 }
 

@@ -50,6 +50,40 @@ async def create_message(
         raise HTTPException(status_code=500, detail=f"创建消息失败: {str(e)}")
 
 
+@router.get("/search", response_model=GeneralResponse)
+async def search_messages(
+    keyword: str = Query(..., description="搜索关键词", min_length=1),
+    limit: int = Query(50, description="每页数量", ge=1, le=100),
+    offset: int = Query(0, description="偏移量", ge=0),
+    current_user_id: int = Depends(get_current_user_id),
+):
+    """
+    按消息内容关键词搜索对话（只搜索 message.content）。
+    仅返回当前用户所属会话或未绑定用户的会话中的消息。
+    返回每条匹配消息及所属会话标题，按消息创建时间倒序。
+    """
+    try:
+        rows = ChatMessageService.search_by_content(
+            keyword=keyword, user_id=current_user_id, limit=limit, offset=offset
+        )
+        total = ChatMessageService.count_search_by_content(keyword=keyword, user_id=current_user_id)
+        items = [
+            {
+                "message": msg.model_dump(mode="json"),
+                "session_id": session.id,
+                "session_title": session.title,
+            }
+            for msg, session in rows
+        ]
+        return GeneralResponse(
+            success=True,
+            data={"items": items, "total": total},
+            message="搜索成功",
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"搜索消息失败: {str(e)}")
+
+
 @router.get("/session/{session_id}", response_model=GeneralResponse)
 async def list_messages_by_session(
     session_id: str = Path(..., description="会话ID"),

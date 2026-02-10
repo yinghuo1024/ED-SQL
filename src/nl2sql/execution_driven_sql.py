@@ -40,6 +40,7 @@ class ExecutionDrivenNL2SQL:
         extra_context_parts = []
         if revision_plan:
             extra_context_parts.append(f"修正指示: {revision_plan}")
+            extra_context_parts.append("若修正涉及表名替换，请以上方【Schema】中目标表的列名为准，将原表对应的列名全部改为目标表实际存在的列名（例如表 clients 的 client_id 对应表 counterparties 的 counterparty_id）。")
         if previous_sql:
             extra_context_parts.append(f"之前生成的 SQL: {previous_sql}")
         

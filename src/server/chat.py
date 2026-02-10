@@ -12,6 +12,7 @@ from src.agents.nl2sql_agent import Nl2SqlAgent
 from src.models.dto.request.nl2sql import Nl2SqlRequest
 from src.models.dto.response import GeneralResponse
 from src.service.datasource_service import DataSourceService
+from src.service.chat_session_service import ChatSessionService
 from src.server.deps import get_current_user_id
 
 router = APIRouter(prefix="/api/nl2sql", tags=["nl2sql - chat"])
@@ -28,12 +29,13 @@ async def nl2sql_chat(
         raise HTTPException(status_code=400, detail="Query is required")
 
     datasource_id = body.datasource_id
+    thread_id = body.thread_id or str(uuid4())
+    if not datasource_id and thread_id:
+        session = ChatSessionService.get_by_id(thread_id, user_id=current_user_id)
+        if session and session.datasource_id is not None:
+            datasource_id = session.datasource_id
     if not datasource_id:
-        raise HTTPException(status_code=400, detail="Datasource ID is required")
-
-    thread_id = body.thread_id
-    if not thread_id:
-        thread_id = str(uuid4())
+        raise HTTPException(status_code=400, detail="Datasource ID is required（请先选择数据源或打开已绑定数据源的会话）")
 
     if DataSourceService.get_by_id(datasource_id, user_id=current_user_id) is None:
         raise HTTPException(status_code=404, detail="数据源不存在或无权访问")
@@ -54,12 +56,13 @@ async def nl2sql_stream(
         raise HTTPException(status_code=400, detail="Query is required")
 
     datasource_id = body.datasource_id
+    thread_id = body.thread_id or str(uuid4())
+    if not datasource_id and thread_id:
+        session = ChatSessionService.get_by_id(thread_id, user_id=current_user_id)
+        if session and session.datasource_id is not None:
+            datasource_id = session.datasource_id
     if not datasource_id:
-        raise HTTPException(status_code=400, detail="Datasource ID is required")
-
-    thread_id = body.thread_id
-    if not thread_id:
-        thread_id = str(uuid4())
+        raise HTTPException(status_code=400, detail="Datasource ID is required（请先选择数据源或打开已绑定数据源的会话）")
 
     if DataSourceService.get_by_id(datasource_id, user_id=current_user_id) is None:
         raise HTTPException(status_code=404, detail="数据源不存在或无权访问")

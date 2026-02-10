@@ -15,9 +15,3 @@ class Nl2SqlResponse(BaseModel):
     sql: Optional[str] = Field(default=None, description="SQL")
     answer: Optional[str] = Field(default=None, description="回答")
     error: Optional[str] = Field(default=None, description="错误信息")
-
-class ReportRequest(BaseModel):
-    query: str = Field(..., description="The query to be executed")
-    database_name: str = Field(..., description="数据库名")
-    enforce_report: bool = Field(default=False, description="是否开启报告模式")
-    id: str = Field(..., description="问题ID")

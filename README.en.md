@@ -6,7 +6,7 @@ An LLM-powered data analysis system that provides **NL2SQL (natural language to 
 
 ## Key Features
 
-- **Data Agent (main task)**: Streaming chat endpoint (SSE), supports normal mode and report mode (`enforce_report`).
+- **Data Agent (main task)**: Streaming chat endpoint (SSE).
 - **NL2SQL (sub task)**: Turn natural language questions into SQL for a specified datasource.
 - **Schema management**: Datasource CRUD, schema sync, vectorization, schema linking.
 - **Excel schema ingestion**: Vectorize schema directly from an Excel file (see `data/数据表结构模板.xlsx`).

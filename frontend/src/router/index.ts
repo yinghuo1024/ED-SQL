@@ -62,13 +62,8 @@ const router = createRouter({
     {
       path: '/knowledge',
       component: MainLayout,
-      redirect: '/knowledge/terms',
+      redirect: '/knowledge/synonyms',
       children: [
-        {
-          path: 'terms',
-          name: 'KnowledgeTerms',
-          component: () => import('@/views/Knowledge/Terms.vue'),
-        },
         {
           path: 'synonyms',
           name: 'KnowledgeSynonyms',

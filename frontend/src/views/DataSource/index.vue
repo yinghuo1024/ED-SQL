@@ -261,7 +261,9 @@
       <div v-else-if="currentLevel === 'value'" class="content-panel">
         <div class="tab-content" v-loading="samplesLoading">
           <div v-if="samples.length === 0" class="empty-state">
-            <el-empty description="暂无样本值，可点击新建样本值" />
+            <el-empty description="暂无样本值">
+              <el-button type="primary" :icon="Plus" @click="handleCreateSampleFromTab">新建样本值</el-button>
+            </el-empty>
           </div>
           <el-table v-else :data="samples" stripe style="width: 100%">
             <el-table-column prop="sample_type" label="类型" width="120">
@@ -287,13 +289,14 @@
             </el-table-column>
             <el-table-column label="样本数据" min-width="200">
               <template #default="{ row }">
-                <el-input
-                  v-model="row.sample_data_display"
-                  type="textarea"
-                  :rows="2"
-                  readonly
-                  @click="handleViewSampleData(row)"
-                />
+                <div class="sample-data-cell">
+                  <span class="sample-data-preview" :title="row.sample_data_display">
+                    {{ truncateSampleData(row.sample_data_display, 60) }}
+                  </span>
+                  <el-link type="primary" :underline="false" @click="handleViewSampleData(row)">
+                    查看
+                  </el-link>
+                </div>
               </template>
             </el-table-column>
             <el-table-column label="操作" width="180" fixed="right">
@@ -456,59 +459,15 @@
       </template>
     </el-dialog>
 
-    <!-- 样本值管理对话框 -->
-    <el-dialog
-      v-model="sampleDialogVisible"
-      :title="`管理样本值 - ${selectedColumn?.name || ''}`"
-      width="800px"
+    <!-- 样本数据查看抽屉 -->
+    <el-drawer
+      v-model="sampleDataDrawerVisible"
+      title="样本数据"
+      size="400px"
+      direction="rtl"
     >
-      <div class="sample-management">
-        <div class="mb-4">
-          <el-button size="small" type="primary" :icon="Plus" @click="handleCreateSample">
-            新建样本值
-          </el-button>
-        </div>
-        <el-table :data="samples" v-loading="samplesLoading" stripe>
-          <el-table-column prop="sample_type" label="类型" width="120">
-            <template #default="{ row }">
-              <el-tag :type="row.sample_type === 'enum' ? 'success' : row.sample_type === 'random' ? 'info' : 'warning'">
-                {{
-                  row.sample_type === 'enum'
-                    ? '枚举样本'
-                    : row.sample_type === 'random'
-                    ? '随机样本'
-                    : row.sample_type
-                }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column label="样本数据" min-width="200">
-            <template #default="{ row }">
-              <el-input
-                v-model="row.sample_data_display"
-                type="textarea"
-                :rows="2"
-                readonly
-                @click="handleViewSampleData(row)"
-              />
-            </template>
-          </el-table-column>
-          <el-table-column label="操作" width="180" fixed="right">
-            <template #default="{ row }">
-              <el-button size="small" :icon="Edit" @click="handleEditSample(row)">编辑</el-button>
-              <el-button
-                size="small"
-                type="danger"
-                :icon="Delete"
-                @click="handleDeleteSample(row.id)"
-              >
-                删除
-              </el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-      </div>
-    </el-dialog>
+      <pre class="sample-data-drawer-content">{{ viewingSampleData }}</pre>
+    </el-drawer>
 
     <!-- 样本值创建/编辑对话框 -->
     <el-dialog
@@ -524,12 +483,21 @@
           </el-select>
         </el-form-item>
         <el-form-item label="样本数据" required>
+          <template #label>
+            <span>样本数据</span>
+            <el-tooltip content="枚举样本：每行一个值，将自动转为 JSON 数组；随机样本：填写 JSON 字符串" placement="top">
+              <el-icon class="ml-1"><InfoFilled /></el-icon>
+            </el-tooltip>
+          </template>
           <el-input
             v-model="sampleFormData.sample_data_text"
             type="textarea"
             :rows="8"
-            placeholder="请输入样本数据（字符串）"
+            :placeholder="sampleFormData.sample_type === 'enum'
+              ? '每行输入一个枚举值，将自动转为 JSON 数组，例如：\n男\n女\n未知'
+              : '请输入 JSON 格式的样本数据'"
           />
+          <div v-if="sampleFormJsonError" class="sample-form-error">{{ sampleFormJsonError }}</div>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -555,6 +523,7 @@ import {
   MoreFilled,
   ArrowLeft,
   Rank,
+  InfoFilled,
 } from '@element-plus/icons-vue'
 import {
   getDataSources,
@@ -899,9 +868,11 @@ const columnFormData = ref<ColumnCreate>({
   position: 0,
 })
 
-// 样本值对话框
-const sampleDialogVisible = ref(false)
+// 样本值相关
 type SampleRow = Sample & { sample_data_display: string }
+const sampleDataDrawerVisible = ref(false)
+const viewingSampleData = ref('')
+const sampleFormJsonError = ref('')
 const samples = ref<SampleRow[]>([])
 const samplesLoading = ref(false)
 const sampleFormDialogVisible = ref(false)
@@ -1239,13 +1210,6 @@ const handleDeleteColumn = async (id: number) => {
   }
 }
 
-// 管理列样本值
-const handleManageColumnSamples = async (row: Column) => {
-  selectedColumn.value = row
-  sampleDialogVisible.value = true
-  await loadSamples(row.id)
-}
-
 const formatSampleDataForDisplay = (sampleData: string): string => {
   if (!sampleData) return ''
   const trimmed = sampleData.trim()
@@ -1255,6 +1219,14 @@ const formatSampleDataForDisplay = (sampleData: string): string => {
   } catch {
     return sampleData
   }
+}
+
+// 截断样本数据用于表格预览
+const truncateSampleData = (text: string, maxLen: number): string => {
+  if (!text) return '-'
+  const singleLine = text.replace(/\s+/g, ' ').trim()
+  if (singleLine.length <= maxLen) return singleLine
+  return singleLine.slice(0, maxLen) + '...'
 }
 
 // 加载样本列表
@@ -1284,30 +1256,69 @@ const handleCreateSample = () => {
     sample_type: 'enum',
     sample_data_text: '',
   }
+  sampleFormJsonError.value = ''
   sampleFormDialogVisible.value = true
 }
 
-// 编辑样本值
+// 编辑样本值（枚举类型将 JSON 数组转回为每行一个值，便于编辑）
 const handleEditSample = (row: SampleRow) => {
   editingSample.value = row
-  sampleFormData.value = {
-    sample_type: (row.sample_type as any) || 'enum',
-    sample_data_text: formatSampleDataForDisplay(row.sample_data),
+  let displayText = formatSampleDataForDisplay(row.sample_data)
+  const type = (row.sample_type as string) || 'enum'
+  if (type === 'enum') {
+    try {
+      const parsed = JSON.parse(row.sample_data)
+      if (Array.isArray(parsed)) {
+        displayText = parsed.join('\n')
+      }
+    } catch {
+      // 非 JSON 则保持原样
+    }
   }
+  sampleFormData.value = {
+    sample_type: type as 'enum' | 'random',
+    sample_data_text: displayText,
+  }
+  sampleFormJsonError.value = ''
   sampleFormDialogVisible.value = true
 }
 
-// 查看样本数据
+// 查看样本数据（抽屉展示）
 const handleViewSampleData = (row: SampleRow) => {
-  ElMessageBox.alert(formatSampleDataForDisplay(row.sample_data), '样本数据', {
-    confirmButtonText: '确定',
-  })
+  viewingSampleData.value = formatSampleDataForDisplay(row.sample_data)
+  sampleDataDrawerVisible.value = true
+}
+
+// 将样本表单输入转为最终 sample_data（枚举：每行转 JSON 数组）
+const resolveSampleDataForSubmit = (): string | null => {
+  sampleFormJsonError.value = ''
+  const text = sampleFormData.value.sample_data_text?.trim()
+  if (!text) return null
+
+  if (sampleFormData.value.sample_type === 'enum') {
+    // 每行一个值，转为 JSON 数组
+    const lines = text.split(/\n/).map((s) => s.trim()).filter(Boolean)
+    if (lines.length === 0) return null
+    return JSON.stringify(lines)
+  }
+
+  // random 或其他：需为合法 JSON
+  try {
+    JSON.parse(text)
+    return text
+  } catch {
+    sampleFormJsonError.value = '请输入合法的 JSON 格式'
+    return null
+  }
 }
 
 // 提交样本表单
 const handleSubmitSample = async () => {
-  if (!sampleFormData.value.sample_data_text) {
-    ElMessage.warning('请填写样本数据')
+  const sampleData = resolveSampleDataForSubmit()
+  if (!sampleData) {
+    if (!sampleFormData.value.sample_data_text?.trim()) {
+      ElMessage.warning('请填写样本数据')
+    }
     return
   }
 
@@ -1321,13 +1332,13 @@ const handleSubmitSample = async () => {
     const createPayload: SampleCreate = {
       column_id: selectedColumn.value.id,
       sample_type: sampleFormData.value.sample_type,
-      sample_data: sampleFormData.value.sample_data_text,
+      sample_data: sampleData,
     }
 
     if (editingSample.value) {
       const updatePayload: SampleUpdate = {
         sample_type: sampleFormData.value.sample_type,
-        sample_data: sampleFormData.value.sample_data_text,
+        sample_data: sampleData,
       }
       await updateSample(editingSample.value.id, updatePayload)
       ElMessage.success('更新成功')
@@ -1363,6 +1374,12 @@ const handleDeleteSample = async (id: string) => {
     }
   }
 }
+
+// 用户修改样本数据时清除校验错误
+watch(
+  () => sampleFormData.value.sample_data_text,
+  () => { sampleFormJsonError.value = '' }
+)
 
 onMounted(() => {
   loadDataSources()
@@ -1538,13 +1555,10 @@ onMounted(() => {
 }
 
 /* ========================================
-   内容面板
+   内容面板（无额外背景框线）
    ======================================== */
 .content-panel {
-  background: var(--bg-card);
-  border-radius: var(--radius-xl);
-  border: 1px solid var(--border-light);
-  box-shadow: var(--shadow-sm);
+  /* 不添加额外边框、背景、阴影，内容直接展示 */
 }
 
 .tab-content {
@@ -1558,8 +1572,38 @@ onMounted(() => {
   min-height: 200px;
 }
 
-.sample-management {
-  padding: 0;
+/* 样本数据表格单元格 */
+.sample-data-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sample-data-preview {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-body);
+  font-size: 13px;
+}
+
+.sample-form-error {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--el-color-danger);
+}
+
+.sample-data-drawer-content {
+  margin: 0;
+  padding: 16px;
+  background: var(--bg-tertiary);
+  border-radius: var(--radius-lg);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
 }
 
 /* ========================================

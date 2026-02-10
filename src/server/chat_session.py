@@ -33,7 +33,7 @@ async def create_session(
         session = ChatSessionService.create(session_create)
         return GeneralResponse(
             success=True,
-            data=session,
+            data=session.model_dump(mode="json"),
             message="会话创建成功",
         )
     except ValueError as e:
@@ -56,9 +56,11 @@ async def list_sessions(
     try:
         sessions = ChatSessionService.get_all(limit=limit, offset=offset, user_id=current_user_id)
         total = ChatSessionService.count(user_id=current_user_id)
+        # 转为可 JSON 序列化的 dict，避免 ORM/datetime 序列化异常
+        items = [s.model_dump(mode="json") for s in sessions]
         return GeneralResponse(
             success=True,
-            data={"items": sessions, "total": total},
+            data={"items": items, "total": total},
             message="会话列表获取成功",
         )
     except Exception as e:
@@ -72,9 +74,10 @@ async def list_pinned_sessions(
     """获取当前用户的置顶会话列表。user_id 从登录上下文获取。"""
     try:
         sessions = ChatSessionService.get_pinned(user_id=current_user_id)
+        items = [s.model_dump(mode="json") for s in sessions]
         return GeneralResponse(
             success=True,
-            data=sessions,
+            data=items,
             message="置顶会话列表获取成功",
         )
     except Exception as e:
@@ -92,7 +95,7 @@ async def get_session(
         raise HTTPException(status_code=404, detail=f"会话 {session_id} 不存在")
     return GeneralResponse(
         success=True,
-        data=session,
+        data=session.model_dump(mode="json"),
         message="会话获取成功",
     )
 
@@ -115,7 +118,7 @@ async def update_session(
             raise HTTPException(status_code=404, detail=f"会话 {session_id} 不存在")
         return GeneralResponse(
             success=True,
-            data=session,
+            data=session.model_dump(mode="json"),
             message="会话更新成功",
         )
     except HTTPException:
@@ -150,6 +153,6 @@ async def archive_session(
         raise HTTPException(status_code=404, detail=f"会话 {session_id} 不存在")
     return GeneralResponse(
         success=True,
-        data=session,
+        data=session.model_dump(mode="json"),
         message="会话已归档",
     )

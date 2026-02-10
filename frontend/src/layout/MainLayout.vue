@@ -76,23 +76,55 @@
           </template>
         </div>
 
-        <!-- 你的对话 -->
+        <!-- 你的对话：列表直接展示在左侧栏中 -->
         <div v-if="!sidebarCollapsed" class="sidebar-conversations">
           <label class="conversations-label">你的对话</label>
-          <el-select
-            v-model="currentConversationId"
-            class="conversations-select conversations-select--borderless"
-            placeholder="暂无对话"
-            size="small"
-            popper-class="conversations-popper"
-          >
-            <el-option
-              v-for="item in conversationList"
-              :key="item.id"
-              :label="item.title"
-              :value="item.id"
-            />
-          </el-select>
+          <div v-if="conversationListLoading" class="conversations-loading">
+            <el-icon class="is-loading"><Loading /></el-icon>
+            <span>加载中…</span>
+          </div>
+          <template v-else>
+            <div v-if="conversationList.length === 0" class="conversations-empty">暂无对话</div>
+            <ul v-else class="conversations-list">
+              <li
+                v-for="item in conversationList"
+                :key="item.id"
+                class="conversation-item"
+                :class="{ 'conversation-item--active': currentConversationId === item.id }"
+                @click="handleConversationChange(item.id)"
+              >
+                <span class="conversation-item-title truncate">{{ item.title }}</span>
+                <el-dropdown
+                  trigger="click"
+                  placement="bottom-end"
+                  popper-class="conversation-item-dropdown"
+                  @click.stop
+                  @command="(cmd) => handleConversationCommand(cmd, item)"
+                >
+                  <button
+                    type="button"
+                    class="conversation-item-more"
+                    title="更多操作"
+                    @click.stop
+                  >
+                    <el-icon :size="14"><MoreFilled /></el-icon>
+                  </button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item command="rename">
+                        <el-icon><Edit /></el-icon>
+                        <span>修改对话名</span>
+                      </el-dropdown-item>
+                      <el-dropdown-item command="delete" divided>
+                        <el-icon><Delete /></el-icon>
+                        <span>删除</span>
+                      </el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
+              </li>
+            </ul>
+          </template>
         </div>
       </nav>
 
@@ -140,11 +172,33 @@
     <main class="content-area flex-1 flex flex-col min-w-0">
       <router-view />
     </main>
+
+    <!-- 修改对话名弹窗 -->
+    <el-dialog
+      v-model="renameDialogVisible"
+      title="修改对话名"
+      width="400px"
+      destroy-on-close
+      :close-on-click-modal="true"
+      @close="renameSessionId = ''; renameTitle = ''"
+    >
+      <el-input
+        v-model="renameTitle"
+        placeholder="输入新名称"
+        maxlength="255"
+        show-word-limit
+        @keyup.enter="submitRename"
+      />
+      <template #footer>
+        <el-button @click="renameDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="renameSubmitting" @click="submitRename">确定</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   Connection,
@@ -157,8 +211,14 @@ import {
   DArrowLeft,
   DArrowRight,
   TurnOff,
+  Loading,
+  MoreFilled,
+  Edit,
+  Delete,
 } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
+import { listChatSessions, updateChatSession, deleteChatSession } from '@/api/chat'
 
 const route = useRoute()
 const router = useRouter()
@@ -168,6 +228,87 @@ const headerHover = ref(false)
 
 const currentConversationId = ref<string>('')
 const conversationList = ref<Array<{ id: string; title: string }>>([])
+const conversationListLoading = ref(false)
+
+const renameDialogVisible = ref(false)
+const renameSessionId = ref('')
+const renameTitle = ref('')
+const renameSubmitting = ref(false)
+
+/** 拉取对话历史列表 */
+async function fetchConversationList() {
+  conversationListLoading.value = true
+  try {
+    const res = await listChatSessions(100, 0)
+    conversationList.value = (res.items || []).map((s) => ({ id: s.id, title: s.title || '新对话' }))
+  } catch {
+    conversationList.value = []
+  } finally {
+    conversationListLoading.value = false
+  }
+}
+
+/** 从路由同步当前选中的会话 ID（用于侧边栏高亮） */
+watch(
+  () => ({ path: route.path, session_id: route.query.session_id }),
+  (curr) => {
+    if (curr.path === '/chat' && curr.session_id && typeof curr.session_id === 'string') {
+      currentConversationId.value = curr.session_id
+    } else {
+      currentConversationId.value = ''
+    }
+  },
+  { immediate: true }
+)
+
+/** 用户点击某条对话时，跳转到该会话 */
+function handleConversationChange(sessionId: string | number) {
+  const id = sessionId ? String(sessionId) : ''
+  router.push({ path: '/chat', query: id ? { session_id: id } : {} })
+}
+
+/** 三点菜单：重命名 / 删除 */
+function handleConversationCommand(command: string, item: { id: string; title: string }) {
+  if (command === 'rename') {
+    renameSessionId.value = item.id
+    renameTitle.value = item.title
+    renameDialogVisible.value = true
+  } else if (command === 'delete') {
+    ElMessageBox.confirm(`确定要删除对话「${item.title}」吗？此操作不可恢复。`, '删除对话', {
+      confirmButtonText: '删除',
+      cancelButtonText: '取消',
+      type: 'warning',
+    })
+      .then(async () => {
+        await deleteChatSession(item.id)
+        ElMessage.success('已删除')
+        if (currentConversationId.value === item.id) {
+          currentConversationId.value = ''
+          router.push({ path: '/chat' })
+        }
+        await fetchConversationList()
+      })
+      .catch(() => {})
+  }
+}
+
+async function submitRename() {
+  const id = renameSessionId.value
+  const title = renameTitle.value.trim()
+  if (!id || !title) return
+  renameSubmitting.value = true
+  try {
+    await updateChatSession(id, { title })
+    const idx = conversationList.value.findIndex((s) => s.id === id)
+    if (idx !== -1) conversationList.value[idx].title = title
+    renameDialogVisible.value = false
+    ElMessage.success('已修改')
+  } catch (e: any) {
+    ElMessage.error(e?.message || '修改失败')
+  } finally {
+    renameSubmitting.value = false
+  }
+}
 
 const activeMenu = computed(() => {
   const path = route.path
@@ -212,6 +353,10 @@ const handleUserCommand = (command: string) => {
     router.replace('/login')
   }
 }
+
+onMounted(() => {
+  fetchConversationList()
+})
 </script>
 
 
@@ -254,6 +399,8 @@ const handleUserCommand = (command: string) => {
 
 .sidebar-menu {
   padding: 0 8px 16px;
+  display: flex;
+  flex-direction: column;
 }
 
 .menu-section {
@@ -329,6 +476,10 @@ const handleUserCommand = (command: string) => {
 .sidebar-conversations {
   margin-top: 20px;
   padding: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0; /* 允许内部列表在 flex 布局中正确滚动 */
 }
 
 .conversations-label {
@@ -341,37 +492,86 @@ const handleUserCommand = (command: string) => {
   letter-spacing: 0.5px;
 }
 
-.conversations-select {
-  width: 100%;
+.conversations-loading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 0;
   font-size: 13px;
-}
-
-.conversations-select--borderless :deep(.el-select__wrapper) {
-  box-shadow: none !important;
-  background: transparent !important;
-  border: none !important;
-  border-radius: 0;
-  min-height: 32px;
-  padding-left: 0;
-}
-
-.conversations-select--borderless :deep(.el-select__wrapper:hover) {
-  background: var(--bg-hover) !important;
-  border-radius: var(--radius-md);
-}
-
-.conversations-select--borderless :deep(.el-select__placeholder) {
   color: var(--text-muted);
-  font-size: 13px;
 }
 
-.conversations-select--borderless :deep(.el-select__selected-item) {
+.conversations-empty {
+  padding: 10px 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.conversations-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex: 1;
+  overflow-y: auto;
+}
+
+.conversation-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 12px;
+  margin-bottom: 2px;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  font-size: 13px;
   color: var(--text-body);
-  font-size: 13px;
+  transition: background 0.15s ease;
 }
 
-.conversations-select--borderless :deep(.el-select__suffix) {
-  display: none;
+.conversation-item-more {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.conversation-item:hover .conversation-item-more {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.conversation-item-more:hover {
+  background: var(--bg-hover);
+  color: var(--text-body);
+}
+
+.conversation-item:hover {
+  background: var(--bg-hover);
+}
+
+.conversation-item--active {
+  background: var(--brand-light);
+  color: var(--brand);
+  font-weight: 500;
+}
+
+.conversation-item-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ========================================

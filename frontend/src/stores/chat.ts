@@ -10,7 +10,6 @@ export interface ChatMessage {
   content: string
   sql?: string
   timestamp: number
-  enforce_report?: boolean  // 是否为报告模式
   isCompleted?: boolean  // 消息是否已完成生成
 }
 
@@ -33,8 +32,8 @@ export const useChatStore = defineStore('chat', () => {
   // 是否正在加载
   const isLoading = ref(false)
 
-  // 当前选择的模式：agent 或 nl2sql
-  const chatMode = ref<ChatMode>('agent')
+  // 当前选择的模式：agent 或 nl2sql（默认 nl2sql，后端仅实现 nl2sql 流式接口）
+  const chatMode = ref<ChatMode>('nl2sql')
 
   // agent 模式下的子模式：普通模式或报告模式
   const agentSubMode = ref<AgentSubMode>('normal')
@@ -52,13 +51,21 @@ export const useChatStore = defineStore('chat', () => {
   })
   
   /**
-   * 设置当前数据库（可选 datasourceId，nl2sql 模式必填）
+   * 设置当前数据库（可选 datasourceId，nl2sql 模式必填）。会清空消息并生成新 threadId，仅用于「新对话」或切换库。
    */
   function setDatabase(databaseName: string, datasourceId?: number) {
     currentDatabase.value = databaseName
     if (datasourceId != null) currentDatasourceId.value = datasourceId
     clearMessages()
     generateNewThreadId()
+  }
+
+  /**
+   * 仅设置当前数据源（不改 threadId、不清空消息）。用于加载已有会话时恢复选中的数据库。
+   */
+  function setDatasourceOnly(databaseName: string, datasourceId?: number) {
+    currentDatabase.value = databaseName
+    if (datasourceId != null) currentDatasourceId.value = datasourceId
   }
 
   /**
@@ -73,6 +80,13 @@ export const useChatStore = defineStore('chat', () => {
    */
   function generateNewThreadId() {
     currentThreadId.value = `thread_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
+  }
+
+  /**
+   * 设置当前线程/会话 ID（用于加载已有会话时与后端 session_id 一致）
+   */
+  function setCurrentThreadId(threadId: string) {
+    currentThreadId.value = threadId
   }
   
   /**
@@ -101,6 +115,22 @@ export const useChatStore = defineStore('chat', () => {
    */
   function clearMessages() {
     messages.value = []
+  }
+
+  /**
+   * 从接口返回的历史消息设置到当前对话（用于加载某会话的历史）
+   * items 按时间正序，角色为 user | assistant，create_time 转为 timestamp
+   */
+  function setMessagesFromHistory(
+    items: Array<{ role: string; content: string; create_time?: string }>
+  ) {
+    messages.value = items.map((item, index) => ({
+      id: `msg_hist_${index}_${Date.now()}`,
+      role: (item.role === 'user' || item.role === 'assistant' ? item.role : 'user') as 'user' | 'assistant',
+      content: item.content || '',
+      timestamp: item.create_time ? new Date(item.create_time).getTime() : Date.now(),
+      isCompleted: true,
+    }))
   }
   
   /**
@@ -138,11 +168,14 @@ export const useChatStore = defineStore('chat', () => {
     chatMode,
     agentSubMode,
     setDatabase,
+    setDatasourceOnly,
     setAvailableDatabases,
     generateNewThreadId,
+    setCurrentThreadId,
     addMessage,
     updateLastMessage,
     clearMessages,
+    setMessagesFromHistory,
     setLoading,
     setChatMode,
     setAgentSubMode,
