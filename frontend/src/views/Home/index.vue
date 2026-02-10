@@ -24,24 +24,32 @@
           />
         </div>
         <div class="task-panel-footer flex flex-wrap items-center justify-between gap-3 px-6 py-4">
-          <el-select
-            v-model="selectedDatabase"
-            class="dataset-select"
-            :class="{ 'dataset-select--filled': !!selectedDatabase }"
-            placeholder=""
-            size="default"
-            @visible-change="(open: boolean) => open && loadDatasources()"
+          <el-dropdown
+            trigger="click"
+            class="database-picker"
+            @command="handleDbSelect"
+            @visible-change="(open: boolean) => open && authStore.isLoggedIn && loadDatasources()"
           >
-            <template #prefix>
-              <el-icon v-if="!selectedDatabase" class="dataset-select-plus"><Plus /></el-icon>
+            <span class="database-picker-trigger">
+              <el-icon v-if="!selectedDatabase" class="database-picker-icon"><Plus /></el-icon>
+              <template v-else>
+                <span class="database-picker-label">{{ selectedLabel }}</span>
+                <el-icon class="database-picker-arrow"><ArrowDown /></el-icon>
+              </template>
+            </span>
+            <template #dropdown>
+              <el-dropdown-menu class="database-picker-menu">
+                <el-dropdown-item
+                  v-for="db in availableDatabases"
+                  :key="db.name"
+                  :command="db"
+                  :class="{ 'is-active': selectedDatabase === db.name }"
+                >
+                  <span class="database-picker-option-text">{{ db.label }}</span>
+                </el-dropdown-item>
+              </el-dropdown-menu>
             </template>
-            <el-option
-              v-for="db in availableDatabases"
-              :key="db.name"
-              :label="db.label"
-              :value="db.name"
-            />
-          </el-select>
+          </el-dropdown>
           <el-button
             type="primary"
             class="run-btn"
@@ -52,6 +60,9 @@
             运行
           </el-button>
         </div>
+        <p v-if="!authStore.isLoggedIn" class="login-tip text-sm text-center py-2 text-[var(--text-muted)]">
+          登录后选择数据源并开始提问
+        </p>
       </div>
     </section>
 
@@ -77,17 +88,28 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useChatStore } from '@/stores/chat'
+import { useAuthStore } from '@/stores/auth'
 import { getDataSources } from '@/api/datasource'
-import { Promotion, Plus } from '@element-plus/icons-vue'
+import { Promotion, Plus, ArrowDown } from '@element-plus/icons-vue'
 
 const router = useRouter()
 const chatStore = useChatStore()
+const authStore = useAuthStore()
 
 const taskInput = ref('')
 const selectedDatabase = ref('')
 const running = ref(false)
 
 const availableDatabases = computed(() => chatStore.availableDatabases)
+
+const selectedLabel = computed(() => {
+  const db = availableDatabases.value.find((d) => d.name === selectedDatabase.value)
+  return db?.label ?? selectedDatabase.value
+})
+
+function handleDbSelect(db: { name: string }) {
+  selectedDatabase.value = db.name
+}
 
 async function loadDatasources() {
   try {
@@ -133,6 +155,11 @@ function handleInputKeydown(e: KeyboardEvent) {
 function runAnalysis() {
   const question = taskInput.value?.trim()
   if (!question) return
+  if (!authStore.isLoggedIn) {
+    const redirect = `/chat?q=${encodeURIComponent(question)}`
+    router.push({ path: '/login', query: { redirect } })
+    return
+  }
   if (availableDatabases.value.length > 0 && !selectedDatabase.value) {
     selectedDatabase.value = availableDatabases.value[0].name
   }
@@ -155,7 +182,7 @@ watch(
 )
 
 onMounted(() => {
-  loadDatasources()
+  if (authStore.isLoggedIn) loadDatasources()
 })
 </script>
 
@@ -204,8 +231,7 @@ onMounted(() => {
 }
 
 .task-panel-footer {
-  border-top: 1px solid var(--border-light);
-  background: var(--bg-secondary);
+  background: var(--bg-card);
   border-radius: 0 0 var(--radius-2xl) var(--radius-2xl);
 }
 
@@ -232,51 +258,60 @@ onMounted(() => {
 }
 
 /* ========================================
-   数据源选择器
+   数据源选择器：无框线，数据库名 + 下拉箭头在右侧
    ======================================== */
-.dataset-select {
-  width: 44px;
+.database-picker {
+  flex-shrink: 0;
 }
 
-.dataset-select--filled :deep(.el-select__wrapper) {
-  min-width: 140px;
-  width: auto;
-  box-shadow: 0 0 0 1px var(--border-light) !important;
-  border-radius: var(--radius-lg) !important;
-  background: var(--bg-card) !important;
-}
+.database-picker-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  color: var(--text-body);
+  font-size: 14px;
+  padding: 4px 0;
+  background: transparent;
+  border: none;
+  min-width: 44px;
 
-.dataset-select:not(.dataset-select--filled) :deep(.el-select__wrapper) {
-  box-shadow: none !important;
-  background: transparent !important;
-  border-radius: 0;
-}
-
-.dataset-select:not(.dataset-select--filled) :deep(.el-input__wrapper) {
-  box-shadow: none !important;
-  background: transparent !important;
-}
-
-.dataset-select:not(.dataset-select--filled) :deep(.el-select__placeholder) {
-  display: none;
-}
-
-.dataset-select:not(.dataset-select--filled) :deep(.el-select__suffix) {
-  display: none;
-}
-
-.dataset-select-plus {
-  font-size: 20px;
-  color: var(--text-muted);
-  transition: color 0.2s;
-  
   &:hover {
     color: var(--brand);
   }
 }
 
-.dataset-select--filled :deep(.el-select__prefix) {
-  display: none;
+.database-picker-icon {
+  font-size: 20px;
+  color: var(--text-muted);
+
+  .database-picker-trigger:hover & {
+    color: var(--brand);
+  }
+}
+
+.database-picker-label {
+  white-space: nowrap;
+}
+
+.database-picker-arrow {
+  font-size: 14px;
+  color: var(--text-muted);
+  margin-left: 2px;
+
+  .database-picker-trigger:hover & {
+    color: var(--brand);
+  }
+}
+
+.database-picker-menu {
+  min-width: 280px;
+}
+
+.database-picker-option-text {
+  white-space: normal;
+  word-break: break-all;
+  display: block;
 }
 
 /* ========================================
@@ -351,3 +386,16 @@ onMounted(() => {
   }
 }
 </style>
+
+<style lang="scss">
+/* 数据库选择下拉菜单（挂载到 body）展示完整数据库名 */
+.database-picker-menu.el-dropdown-menu {
+  min-width: 280px;
+
+  .el-dropdown-menu__item {
+    white-space: normal;
+    word-break: break-all;
+  }
+}
+</style>
+

@@ -18,6 +18,7 @@ const router = createRouter({
     {
       path: '/home',
       component: MainLayout,
+      meta: { public: true },
       children: [
         {
           path: '',

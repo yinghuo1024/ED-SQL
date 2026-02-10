@@ -613,7 +613,6 @@ onMounted(async () => {
    ======================================== */
 .chat-header {
   background: var(--bg-primary);
-  border-bottom: 1px solid var(--border-light);
 }
 
 .database-dropdown-trigger {
@@ -1000,7 +999,6 @@ onMounted(async () => {
    ======================================== */
 .chat-input {
   background: var(--bg-primary);
-  border-top: 1px solid var(--border-light);
 }
 
 .input-wrapper {

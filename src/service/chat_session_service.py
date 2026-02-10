@@ -4,7 +4,7 @@
 from typing import Optional, List
 from sqlmodel import select, func
 from src.core.system_database import get_system_db
-from src.models.do import ChatSession
+from src.models.do import ChatSession, ChatMessage
 from src.models.dto.request import ChatSessionCreate, ChatSessionUpdate
 
 
@@ -81,13 +81,17 @@ class ChatSessionService:
 
     @staticmethod
     def delete(session_id: str, user_id: Optional[int] = None) -> bool:
-        """删除聊天会话。若传入 user_id 则校验归属，非所属用户返回 False。"""
+        """删除聊天会话及其所属全部消息。若传入 user_id 则校验归属，非所属用户返回 False。"""
         with get_system_db().get_session() as session:
             db_session = session.get(ChatSession, session_id)
             if not db_session:
                 return False
             if user_id is not None and db_session.user_id is not None and db_session.user_id != user_id:
                 return False
+            # 先删除该会话下的所有消息，再删除会话（同一事务）
+            statement = select(ChatMessage).where(ChatMessage.session_id == session_id)
+            for msg in session.exec(statement).all():
+                session.delete(msg)
             session.delete(db_session)
             session.commit()
             return True

@@ -76,8 +76,8 @@
           </template>
         </div>
 
-        <!-- 你的对话：列表直接展示在左侧栏中 -->
-        <div v-if="!sidebarCollapsed" class="sidebar-conversations">
+        <!-- 你的对话：仅登录后展示 -->
+        <div v-if="authStore.isLoggedIn && !sidebarCollapsed" class="sidebar-conversations">
           <label class="conversations-label">你的对话</label>
           <div v-if="conversationListLoading" class="conversations-loading">
             <el-icon class="is-loading"><Loading /></el-icon>
@@ -128,43 +128,58 @@
         </div>
       </nav>
 
-      <!-- 底部: 个人信息 -->
+      <!-- 底部: 登录态展示个人信息，未登录展示登录入口 -->
       <div class="sidebar-footer shrink-0">
-        <el-dropdown
-          trigger="click"
-          placement="top-start"
-          popper-class="user-dropdown-popper"
-          @command="handleUserCommand"
-        >
-          <div
-            class="user-block flex items-center gap-3 rounded-2xl transition-all cursor-pointer"
-            title="个人信息"
+        <template v-if="authStore.isLoggedIn">
+          <el-dropdown
+            trigger="click"
+            placement="top-start"
+            popper-class="user-dropdown-popper"
+            @command="handleUserCommand"
           >
-            <div class="user-avatar w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0">
-              <el-icon :size="16"><UserFilled /></el-icon>
+            <div
+              class="user-block flex items-center gap-3 rounded-2xl transition-all cursor-pointer"
+              title="个人信息"
+            >
+              <div class="user-avatar w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0">
+                <el-icon :size="16"><UserFilled /></el-icon>
+              </div>
+              <div v-show="!sidebarCollapsed" class="user-block-text flex-1 min-w-0 truncate">
+                <p class="text-sm font-medium truncate user-name">{{ authStore.user?.username }}</p>
+                <p class="text-xs truncate user-email">{{ authStore.user?.email || '—' }}</p>
+              </div>
             </div>
-            <div v-show="!sidebarCollapsed" class="user-block-text flex-1 min-w-0 truncate">
-              <p class="text-sm font-medium truncate user-name">{{ authStore.user?.username ?? '未登录' }}</p>
-              <p class="text-xs truncate user-email">{{ authStore.user?.email || '—' }}</p>
-            </div>
+            <template #dropdown>
+              <el-dropdown-menu class="user-dropdown-menu">
+                <el-dropdown-item command="profile" class="user-dropdown-item">
+                  <el-icon><UserFilled /></el-icon>
+                  <span>个人信息</span>
+                </el-dropdown-item>
+                <el-dropdown-item command="settings" class="user-dropdown-item">
+                  <el-icon><Tools /></el-icon>
+                  <span>系统设置</span>
+                </el-dropdown-item>
+                <el-dropdown-item command="logout" class="user-dropdown-item">
+                  <el-icon><TurnOff /></el-icon>
+                  <span>退出</span>
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+        </template>
+        <router-link
+          v-else
+          :to="{ path: '/login', query: { redirect: route.fullPath } }"
+          class="user-block flex items-center gap-3 rounded-2xl transition-all cursor-pointer no-underline"
+        >
+          <div class="user-avatar w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0">
+            <el-icon :size="16"><UserFilled /></el-icon>
           </div>
-          <template #dropdown>
-            <el-dropdown-menu class="user-dropdown-menu">
-              <el-dropdown-item command="profile" class="user-dropdown-item">
-                <el-icon><UserFilled /></el-icon>
-                <span>个人信息</span>
-              </el-dropdown-item>
-              <el-dropdown-item command="settings" class="user-dropdown-item">
-                <el-icon><Tools /></el-icon>
-                <span>系统设置</span>
-              </el-dropdown-item>
-              <el-dropdown-item command="logout" class="user-dropdown-item">
-                <el-icon><TurnOff /></el-icon>
-                <span>退出</span>
-              </el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
+          <div v-show="!sidebarCollapsed" class="user-block-text flex-1 min-w-0 truncate">
+            <p class="text-sm font-medium truncate user-name">登录</p>
+            <p class="text-xs truncate user-email">使用完整功能</p>
+          </div>
+        </router-link>
       </div>
     </aside>
 
@@ -355,7 +370,7 @@ const handleUserCommand = (command: string) => {
 }
 
 onMounted(() => {
-  fetchConversationList()
+  if (authStore.isLoggedIn) fetchConversationList()
 })
 </script>
 
@@ -597,6 +612,11 @@ onMounted(() => {
 
 .user-email {
   color: var(--text-muted);
+}
+
+.sidebar-footer a.user-block {
+  color: var(--text-title);
+  text-decoration: none;
 }
 
 .user-avatar {
