@@ -2,6 +2,11 @@ import asyncio
 import logging
 import os
 
+from dotenv import load_dotenv
+
+# 最先加载 .env，否则 auth 等模块读取 AUTH_SECRET 时会得到空值
+load_dotenv()
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse

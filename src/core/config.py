@@ -3,11 +3,7 @@ from pathlib import Path as PathLib
 from dataclasses import dataclass, field
 from typing import Optional
 
-from dotenv import load_dotenv
 from src.core.loader import get_bool_env, get_int_env, get_str_env
-
-# 确保在读取环境变量之前加载 .env 文件
-load_dotenv()
 
 
 @dataclass(frozen=True)
