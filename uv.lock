@@ -1,5 +1,5 @@
 version = 1
-revision = 2
+revision = 3
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.13'",
@@ -392,6 +392,7 @@ dependencies = [
     { name = "psycopg" },
     { name = "psycopg-pool" },
     { name = "py2neo" },
+    { name = "pyjwt" },
     { name = "pymongo" },
     { name = "pymysql" },
     { name = "rank-bm25" },
@@ -421,6 +422,7 @@ requires-dist = [
     { name = "psycopg", specifier = ">=3.3.2" },
     { name = "psycopg-pool", specifier = ">=3.3.0" },
     { name = "py2neo", specifier = ">=2021.2.4" },
+    { name = "pyjwt", specifier = ">=2.10.0" },
     { name = "pymongo", specifier = ">=4.15.5" },
     { name = "pymysql", specifier = ">=1.1.2" },
     { name = "rank-bm25", specifier = ">=0.2.2" },
