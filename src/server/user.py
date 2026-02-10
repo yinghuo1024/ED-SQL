@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Query, Path
 from src.models.dto.request import UserCreate, UserUpdate, UserLogin
 from src.models.dto.response import GeneralResponse
 from src.service.user_service import UserService
+from src.utils.hash_utils import hash_password
 
 router = APIRouter(prefix="/api/user", tags=["user"])
 
@@ -42,6 +43,7 @@ async def create_user(request: UserCreate):
     创建用户。
     - **username**: 用户名（唯一）
     - **email**: 邮箱（可选）
+    - **password**: 明文密码（可选，与 password_hash 二选一，提供则服务端哈希后存储）
     - **password_hash**: 密码哈希（可选）
     - **status**: 状态，默认 active
     """
@@ -49,7 +51,12 @@ async def create_user(request: UserCreate):
         existing = UserService.get_by_username(request.username)
         if existing:
             raise HTTPException(status_code=400, detail=f"用户名 {request.username} 已存在")
-        user = UserService.create(request)
+        # 若传了明文密码则哈希后写入，不把 password 传给 create
+        create_data = request.model_dump(exclude_unset=True)
+        plain = create_data.pop("password", None)
+        if plain:
+            create_data["password_hash"] = hash_password(plain)
+        user = UserService.create(UserCreate(**create_data))
         return GeneralResponse(
             success=True,
             data=_user_to_response(user),
@@ -102,13 +109,17 @@ async def update_user(
     user_id: int = Path(..., description="用户ID"),
     request: UserUpdate = ...,
 ):
-    """更新用户（只更新传入的字段）。"""
+    """更新用户（只更新传入的字段）。若传 password 则哈希后更新密码。"""
     try:
         if request.username is not None:
             existing = UserService.get_by_username(request.username)
             if existing and existing.id != user_id:
                 raise HTTPException(status_code=400, detail=f"用户名 {request.username} 已被占用")
-        user = UserService.update(user_id, request)
+        update_data = request.model_dump(exclude_unset=True)
+        plain = update_data.pop("password", None)
+        if plain:
+            update_data["password_hash"] = hash_password(plain)
+        user = UserService.update(user_id, UserUpdate(**update_data))
         if not user:
             raise HTTPException(status_code=404, detail=f"用户 {user_id} 不存在")
         return GeneralResponse(

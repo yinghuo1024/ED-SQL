@@ -1,9 +1,16 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import MainLayout from '@/layout/MainLayout.vue'
+import { useAuthStore } from '@/stores/auth'
 
 const router = createRouter({
   history: createWebHistory(),
   routes: [
+    {
+      path: '/login',
+      name: 'Login',
+      component: () => import('@/views/Login/index.vue'),
+      meta: { public: true },
+    },
     {
       path: '/',
       redirect: '/home',
@@ -72,6 +79,11 @@ const router = createRouter({
           name: 'KnowledgeBusiness',
           component: () => import('@/views/Knowledge/Business.vue'),
         },
+        {
+          path: 'memory',
+          name: 'KnowledgeMemory',
+          component: () => import('@/views/Knowledge/Memory.vue'),
+        },
       ],
     },
     {
@@ -85,7 +97,33 @@ const router = createRouter({
         },
       ],
     },
+    {
+      path: '/profile',
+      component: MainLayout,
+      children: [
+        {
+          path: '',
+          name: 'Profile',
+          component: () => import('@/views/Profile/index.vue'),
+        },
+      ],
+    },
   ],
+})
+
+// 路由守卫：未登录跳转登录页
+router.beforeEach((to, _from, next) => {
+  const auth = useAuthStore()
+  auth.restore()
+  if (to.meta.public) {
+    next()
+    return
+  }
+  if (!auth.isLoggedIn) {
+    next({ path: '/login', query: { redirect: to.fullPath } })
+    return
+  }
+  next()
 })
 
 export default router

@@ -112,8 +112,8 @@
               <el-icon :size="16"><UserFilled /></el-icon>
             </div>
             <div v-show="!sidebarCollapsed" class="user-block-text flex-1 min-w-0 truncate">
-              <p class="text-sm font-medium truncate user-name">荧惑</p>
-              <p class="text-xs truncate user-email">admin@test.com</p>
+              <p class="text-sm font-medium truncate user-name">{{ authStore.user?.username ?? '未登录' }}</p>
+              <p class="text-xs truncate user-email">{{ authStore.user?.email || '—' }}</p>
             </div>
           </div>
           <template #dropdown>
@@ -158,9 +158,11 @@ import {
   DArrowRight,
   TurnOff,
 } from '@element-plus/icons-vue'
+import { useAuthStore } from '@/stores/auth'
 
 const route = useRoute()
 const router = useRouter()
+const authStore = useAuthStore()
 const sidebarCollapsed = ref(false)
 const headerHover = ref(false)
 
@@ -174,6 +176,7 @@ const activeMenu = computed(() => {
   if (path.startsWith('/search')) return 'search'
   if (path.startsWith('/datasource')) return 'datacenter'
   if (path.startsWith('/knowledge')) return 'schema'
+  if (path.startsWith('/profile')) return ''
   return 'home'
 })
 
@@ -190,7 +193,7 @@ const handleMenuSelect = (index: string) => {
     home: '/home',
     search: '/search',
     datacenter: '/datasource',
-    schema: '/knowledge/terms',
+    schema: '/knowledge/memory',
   }
   if (routeMap[index]) router.push(routeMap[index])
 }
@@ -200,8 +203,13 @@ const goHome = () => {
 }
 
 const handleUserCommand = (command: string) => {
-  if (command === 'settings') {
+  if (command === 'profile') {
+    router.push('/profile')
+  } else if (command === 'settings') {
     router.push('/settings')
+  } else if (command === 'logout') {
+    authStore.logout()
+    router.replace('/login')
   }
 }
 </script>

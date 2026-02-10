@@ -1,5 +1,6 @@
 <template>
   <div class="knowledge-synonyms-container page-content-width">
+    <KnowledgeNav />
     <div class="flex items-center justify-between mb-6">
       <h1 class="text-2xl font-bold page-title">同义词解释</h1>
       <el-button type="primary" :icon="Plus" @click="handleCreate">
@@ -88,6 +89,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import KnowledgeNav from '@/components/KnowledgeNav.vue'
 import { Plus, Edit, Delete } from '@element-plus/icons-vue'
 
 interface Synonym {

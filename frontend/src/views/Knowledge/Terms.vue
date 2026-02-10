@@ -1,5 +1,6 @@
 <template>
   <div class="knowledge-terms-container page-content-width">
+    <KnowledgeNav />
     <div class="flex items-center justify-between mb-6">
       <h1 class="text-2xl font-bold page-title">常用查询解析</h1>
       <el-button type="primary" :icon="Plus" @click="handleCreate">
@@ -108,6 +109,7 @@
 import { ref, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Edit, Delete } from '@element-plus/icons-vue'
+import KnowledgeNav from '@/components/KnowledgeNav.vue'
 import { useChatStore } from '@/stores/chat'
 import {
   getExamples,
