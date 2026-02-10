@@ -1,6 +1,7 @@
 /**
  * 用户与认证 API
  */
+import { request } from '@/utils/request'
 
 const API_BASE = '/api/user'
 
@@ -11,6 +12,8 @@ export interface UserInfo {
   status?: string
   create_time?: string
   update_time?: string
+  /** 登录成功后下发的 JWT，请求需携带此 token */
+  token?: string
 }
 
 export interface LoginRequest {
@@ -60,7 +63,7 @@ export async function login(data: LoginRequest): Promise<LoginResponse> {
  * 获取当前用户详情（需已登录，传用户 id）
  */
 export async function getUser(userId: number): Promise<GeneralResponse<UserInfo>> {
-  const res = await fetch(`${API_BASE}/${userId}`)
+  const res = await request(`${API_BASE}/${userId}`)
   return handleResponse<GeneralResponse<UserInfo>>(res)
 }
 
@@ -71,7 +74,7 @@ export async function updateUser(
   userId: number,
   data: UserUpdatePayload
 ): Promise<GeneralResponse<UserInfo>> {
-  const res = await fetch(`${API_BASE}/${userId}`, {
+  const res = await request(`${API_BASE}/${userId}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),

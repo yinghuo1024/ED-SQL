@@ -1,6 +1,7 @@
 /**
  * 记忆管理 API（/api/memory）
  */
+import { request } from '@/utils/request'
 
 const API_BASE = '/api/memory'
 
@@ -64,13 +65,13 @@ export async function listMemories(params?: {
   if (params?.user_id != null) q.append('user_id', String(params.user_id))
   if (params?.session_id) q.append('session_id', params.session_id)
   if (params?.memory_type) q.append('memory_type', params.memory_type)
-  const res = await fetch(`${API_BASE}?${q.toString()}`)
+  const res = await request(`${API_BASE}?${q.toString()}`)
   const body = await handleResponse<MemoryListResponse>(res)
   return body.data
 }
 
 export async function getMemory(id: number): Promise<MemoryItem> {
-  const res = await fetch(`${API_BASE}/${id}`)
+  const res = await request(`${API_BASE}/${id}`)
   const body = await handleResponse<GeneralResponse<MemoryItem>>(res)
   return body.data
 }
@@ -78,7 +79,7 @@ export async function getMemory(id: number): Promise<MemoryItem> {
 export async function createMemory(
   data: MemoryCreatePayload
 ): Promise<MemoryItem> {
-  const res = await fetch(API_BASE, {
+  const res = await request(API_BASE, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
@@ -91,7 +92,7 @@ export async function updateMemory(
   id: number,
   data: MemoryUpdatePayload
 ): Promise<MemoryItem> {
-  const res = await fetch(`${API_BASE}/${id}`, {
+  const res = await request(`${API_BASE}/${id}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
@@ -101,7 +102,7 @@ export async function updateMemory(
 }
 
 export async function deleteMemory(id: number): Promise<void> {
-  const res = await fetch(`${API_BASE}/${id}`, { method: 'DELETE' })
+  const res = await request(`${API_BASE}/${id}`, { method: 'DELETE' })
   await handleResponse(res)
 }
 

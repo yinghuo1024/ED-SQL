@@ -4,6 +4,7 @@
 from typing import Optional, Any
 from fastapi import APIRouter, HTTPException, Query, Path
 
+from src.core.auth import create_token
 from src.models.dto.request import UserCreate, UserUpdate, UserLogin
 from src.models.dto.response import GeneralResponse
 from src.service.user_service import UserService
@@ -25,14 +26,20 @@ async def login(request: UserLogin):
     用户登录。
     - **username**: 用户名
     - **password**: 明文密码
-    成功返回用户信息（不含密码），失败返回 401。
+    成功返回用户信息（不含密码）及 token，后续请求需在 Header 中携带 Authorization: Bearer <token>。
     """
     user = UserService.verify_login(request.username, request.password)
     if not user:
         raise HTTPException(status_code=401, detail="用户名或密码错误")
+    try:
+        token = create_token(user.id, user.username)
+    except ValueError as e:
+        raise HTTPException(status_code=500, detail="服务端认证配置异常，无法签发 token")
+    data = _user_to_response(user)
+    data["token"] = token
     return GeneralResponse(
         success=True,
-        data=_user_to_response(user),
+        data=data,
         message="登录成功",
     )
 

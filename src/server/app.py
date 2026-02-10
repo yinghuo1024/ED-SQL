@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from src.core.loader import get_str_env
+from src.middleware.auth_middleware import GlobalAuthMiddleware
 from src.server.chat import router as chat_router
 from src.server.chat_session import router as chat_session_router
 from src.server.chat_message import router as chat_message_router
@@ -71,6 +72,7 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],  # Use the configured list of methods
     allow_headers=["*"],  # Now allow all headers, but can be restricted further
 )
+app.add_middleware(GlobalAuthMiddleware)
 
 # 注册路由
 app.include_router(chat_router)

@@ -1,6 +1,7 @@
 /**
  * 数据源管理 API
  */
+import { request } from '@/utils/request'
 
 export interface DataSource {
   id: number
@@ -69,7 +70,7 @@ export async function getDataSources(params?: {
   if (params?.offset) queryParams.append('offset', params.offset.toString())
   if (params?.status) queryParams.append('status', params.status)
 
-  const response = await fetch(`${API_BASE_URL}/nl2sql/schema/datasource?${queryParams.toString()}`)
+  const response = await request(`${API_BASE_URL}/nl2sql/schema/datasource?${queryParams.toString()}`)
   if (!response.ok) {
     throw new Error('获取数据源列表失败')
   }
@@ -84,7 +85,7 @@ export async function getDataSources(params?: {
  * 获取数据源详情
  */
 export async function getDataSource(id: number): Promise<DataSource> {
-  const response = await fetch(`${API_BASE_URL}/nl2sql/schema/datasource/${id}`)
+  const response = await request(`${API_BASE_URL}/nl2sql/schema/datasource/${id}`)
   if (!response.ok) {
     throw new Error('获取数据源详情失败')
   }
@@ -99,7 +100,7 @@ export async function getDataSource(id: number): Promise<DataSource> {
  * 创建数据源
  */
 export async function createDataSource(data: DataSourceCreate): Promise<DataSource> {
-  const response = await fetch(`${API_BASE_URL}/nl2sql/schema/datasource/create`, {
+  const response = await request(`${API_BASE_URL}/nl2sql/schema/datasource/create`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -124,7 +125,7 @@ export async function updateDataSource(
   id: number,
   data: DataSourceUpdate
 ): Promise<DataSource> {
-  const response = await fetch(`${API_BASE_URL}/nl2sql/schema/datasource/${id}`, {
+  const response = await request(`${API_BASE_URL}/nl2sql/schema/datasource/${id}`, {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
@@ -146,7 +147,7 @@ export async function updateDataSource(
  * 删除数据源
  */
 export async function deleteDataSource(id: number): Promise<void> {
-  const response = await fetch(`${API_BASE_URL}/nl2sql/schema/datasource/${id}`, {
+  const response = await request(`${API_BASE_URL}/nl2sql/schema/datasource/${id}`, {
     method: 'DELETE',
   })
   if (!response.ok) {
@@ -162,7 +163,7 @@ export async function deleteDataSource(id: number): Promise<void> {
  * 测试数据源连接
  */
 export async function testDataSource(id: number): Promise<{ success: boolean; message: string }> {
-  const response = await fetch(`${API_BASE_URL}/nl2sql/schema/datasource/${id}/test-connection`, {
+  const response = await request(`${API_BASE_URL}/nl2sql/schema/datasource/${id}/test-connection`, {
     method: 'POST',
   })
   if (!response.ok) {

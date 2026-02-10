@@ -27,6 +27,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   const isLoggedIn = computed(() => user.value != null)
   const currentUserId = computed(() => user.value?.id ?? null)
+  const token = computed(() => user.value?.token ?? null)
 
   async function login(username: string, password: string) {
     const res = await apiLogin({ username, password })
@@ -57,6 +58,7 @@ export const useAuthStore = defineStore('auth', () => {
     user,
     isLoggedIn,
     currentUserId,
+    token,
     login,
     setUser,
     logout,

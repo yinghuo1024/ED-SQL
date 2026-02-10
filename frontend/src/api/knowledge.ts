@@ -1,6 +1,7 @@
 /**
  * 企业记忆管理 API
  */
+import { request } from '@/utils/request'
 
 export interface Example {
   id: number
@@ -41,7 +42,7 @@ export async function getExamples(params?: {
   if (params?.offset) queryParams.append('offset', params.offset.toString())
   if (params?.database_name) queryParams.append('database_name', params.database_name)
 
-  const response = await fetch(`${API_BASE_URL}/nl2sql/few-shot?${queryParams.toString()}`)
+  const response = await request(`${API_BASE_URL}/nl2sql/few-shot?${queryParams.toString()}`)
   if (!response.ok) {
     throw new Error('获取示例列表失败')
   }
@@ -52,7 +53,7 @@ export async function getExamples(params?: {
  * 获取示例详情
  */
 export async function getExample(id: number): Promise<Example> {
-  const response = await fetch(`${API_BASE_URL}/nl2sql/few-shot/${id}`)
+  const response = await request(`${API_BASE_URL}/nl2sql/few-shot/${id}`)
   if (!response.ok) {
     throw new Error('获取示例详情失败')
   }
@@ -63,7 +64,7 @@ export async function getExample(id: number): Promise<Example> {
  * 创建示例
  */
 export async function createExample(data: ExampleCreate): Promise<Example> {
-  const response = await fetch(`${API_BASE_URL}/nl2sql/few-shot`, {
+  const response = await request(`${API_BASE_URL}/nl2sql/few-shot`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -81,7 +82,7 @@ export async function createExample(data: ExampleCreate): Promise<Example> {
  * 更新示例
  */
 export async function updateExample(id: number, data: ExampleUpdate): Promise<Example> {
-  const response = await fetch(`${API_BASE_URL}/nl2sql/few-shot/${id}`, {
+  const response = await request(`${API_BASE_URL}/nl2sql/few-shot/${id}`, {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
@@ -99,7 +100,7 @@ export async function updateExample(id: number, data: ExampleUpdate): Promise<Ex
  * 删除示例
  */
 export async function deleteExample(id: number): Promise<void> {
-  const response = await fetch(`${API_BASE_URL}/nl2sql/few-shot/${id}`, {
+  const response = await request(`${API_BASE_URL}/nl2sql/few-shot/${id}`, {
     method: 'DELETE',
   })
   if (!response.ok) {
@@ -121,7 +122,7 @@ export async function getExamplesByDatabase(
   if (params?.limit) queryParams.append('limit', params.limit.toString())
   if (params?.offset) queryParams.append('offset', params.offset.toString())
 
-  const response = await fetch(
+  const response = await request(
     `${API_BASE_URL}/nl2sql/few-shot/database/${database_name}?${queryParams.toString()}`
   )
   if (!response.ok) {

@@ -1,6 +1,7 @@
 /**
  * 表、列和样本值管理 API
  */
+import { request } from '@/utils/request'
 
 export interface Table {
   id: number
@@ -140,7 +141,9 @@ export async function getTables(params?: {
   if (params?.offset) queryParams.append('offset', params.offset.toString())
   if (params?.data_source_id) queryParams.append('data_source_id', params.data_source_id.toString())
 
-  const response = await fetch(`${API_BASE_URL}/nl2sql/schema/table?${queryParams.toString()}`)
+  const response = await request(
+    `${API_BASE_URL}/nl2sql/schema/table?${queryParams.toString()}`
+  )
   if (!response.ok) {
     throw new Error('获取表列表失败')
   }
@@ -160,7 +163,7 @@ export async function getTables(params?: {
  * 获取表详情
  */
 export async function getTable(id: number): Promise<Table> {
-  const response = await fetch(`${API_BASE_URL}/nl2sql/schema/table/${id}`)
+  const response = await request(`${API_BASE_URL}/nl2sql/schema/table/${id}`)
   if (!response.ok) {
     throw new Error('获取表详情失败')
   }
@@ -175,7 +178,7 @@ export async function getTable(id: number): Promise<Table> {
  * 创建表
  */
 export async function createTable(data: TableCreate): Promise<Table> {
-  const response = await fetch(`${API_BASE_URL}/nl2sql/schema/table/create`, {
+  const response = await request(`${API_BASE_URL}/nl2sql/schema/table/create`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -197,7 +200,7 @@ export async function createTable(data: TableCreate): Promise<Table> {
  * 更新表
  */
 export async function updateTable(id: number, data: TableUpdate): Promise<Table> {
-  const response = await fetch(`${API_BASE_URL}/nl2sql/schema/table/${id}`, {
+  const response = await request(`${API_BASE_URL}/nl2sql/schema/table/${id}`, {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
@@ -219,7 +222,7 @@ export async function updateTable(id: number, data: TableUpdate): Promise<Table>
  * 删除表
  */
 export async function deleteTable(id: number): Promise<void> {
-  const response = await fetch(`${API_BASE_URL}/nl2sql/schema/table/${id}`, {
+  const response = await request(`${API_BASE_URL}/nl2sql/schema/table/${id}`, {
     method: 'DELETE',
   })
   if (!response.ok) {
@@ -246,7 +249,7 @@ export async function getColumns(params?: {
   if (params?.offset) queryParams.append('offset', params.offset.toString())
   if (params?.table_id) queryParams.append('table_id', params.table_id.toString())
 
-  const response = await fetch(`${API_BASE_URL}/nl2sql/schema/column?${queryParams.toString()}`)
+  const response = await request(`${API_BASE_URL}/nl2sql/schema/column?${queryParams.toString()}`)
   if (!response.ok) {
     throw new Error('获取列列表失败')
   }
@@ -266,7 +269,7 @@ export async function getColumns(params?: {
  * 获取列详情
  */
 export async function getColumn(id: number): Promise<Column> {
-  const response = await fetch(`${API_BASE_URL}/nl2sql/schema/column/${id}`)
+  const response = await request(`${API_BASE_URL}/nl2sql/schema/column/${id}`)
   if (!response.ok) {
     throw new Error('获取列详情失败')
   }
@@ -281,7 +284,7 @@ export async function getColumn(id: number): Promise<Column> {
  * 创建列
  */
 export async function createColumn(data: ColumnCreate): Promise<Column> {
-  const response = await fetch(`${API_BASE_URL}/nl2sql/schema/column/create`, {
+  const response = await request(`${API_BASE_URL}/nl2sql/schema/column/create`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -303,7 +306,7 @@ export async function createColumn(data: ColumnCreate): Promise<Column> {
  * 更新列
  */
 export async function updateColumn(id: number, data: ColumnUpdate): Promise<Column> {
-  const response = await fetch(`${API_BASE_URL}/nl2sql/schema/column/${id}`, {
+  const response = await request(`${API_BASE_URL}/nl2sql/schema/column/${id}`, {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
@@ -325,7 +328,7 @@ export async function updateColumn(id: number, data: ColumnUpdate): Promise<Colu
  * 删除列
  */
 export async function deleteColumn(id: number): Promise<void> {
-  const response = await fetch(`${API_BASE_URL}/nl2sql/schema/column/${id}`, {
+  const response = await request(`${API_BASE_URL}/nl2sql/schema/column/${id}`, {
     method: 'DELETE',
   })
   if (!response.ok) {
@@ -356,7 +359,7 @@ export async function getSamples(params?: {
   if (params?.column_id) queryParams.append('column_id', params.column_id.toString())
   if (params?.sample_type) queryParams.append('sample_type', params.sample_type)
 
-  const response = await fetch(`${API_BASE_URL}/nl2sql/samples?${queryParams.toString()}`)
+  const response = await request(`${API_BASE_URL}/nl2sql/samples?${queryParams.toString()}`)
   if (!response.ok) {
     throw new Error('获取样本列表失败')
   }
@@ -371,7 +374,7 @@ export async function getSamples(params?: {
  * 获取样本详情
  */
 export async function getSample(id: string): Promise<Sample> {
-  const response = await fetch(`${API_BASE_URL}/nl2sql/samples/${id}`)
+  const response = await request(`${API_BASE_URL}/nl2sql/samples/${id}`)
   if (!response.ok) {
     throw new Error('获取样本详情失败')
   }
@@ -386,7 +389,7 @@ export async function getSample(id: string): Promise<Sample> {
  * 创建样本
  */
 export async function createSample(data: SampleCreate): Promise<Sample> {
-  const response = await fetch(`${API_BASE_URL}/nl2sql/samples/create`, {
+  const response = await request(`${API_BASE_URL}/nl2sql/samples/create`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -408,7 +411,7 @@ export async function createSample(data: SampleCreate): Promise<Sample> {
  * 更新样本
  */
 export async function updateSample(id: string, data: SampleUpdate): Promise<Sample> {
-  const response = await fetch(`${API_BASE_URL}/nl2sql/samples/${id}`, {
+  const response = await request(`${API_BASE_URL}/nl2sql/samples/${id}`, {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
@@ -430,7 +433,7 @@ export async function updateSample(id: string, data: SampleUpdate): Promise<Samp
  * 删除样本
  */
 export async function deleteSample(id: string): Promise<void> {
-  const response = await fetch(`${API_BASE_URL}/nl2sql/samples/${id}`, {
+  const response = await request(`${API_BASE_URL}/nl2sql/samples/${id}`, {
     method: 'DELETE',
   })
   if (!response.ok) {
@@ -442,7 +445,7 @@ export async function deleteSample(id: string): Promise<void> {
  * 创建或更新样本（按 column_id + sample_type 幂等）
  */
 export async function upsertSample(data: SampleCreate): Promise<Sample> {
-  const response = await fetch(`${API_BASE_URL}/nl2sql/samples/upsert`, {
+  const response = await request(`${API_BASE_URL}/nl2sql/samples/upsert`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -464,7 +467,7 @@ export async function upsertSample(data: SampleCreate): Promise<Sample> {
  * 按表ID删除该表下所有样本
  */
 export async function deleteSamplesByTable(tableId: number): Promise<number> {
-  const response = await fetch(`${API_BASE_URL}/nl2sql/samples/by_table/${tableId}`, {
+  const response = await request(`${API_BASE_URL}/nl2sql/samples/by_table/${tableId}`, {
     method: 'DELETE',
   })
   if (!response.ok) {
@@ -481,7 +484,7 @@ export async function deleteSamplesByTable(tableId: number): Promise<number> {
  * 按列ID删除该列下所有样本
  */
 export async function deleteSamplesByColumn(columnId: number): Promise<number> {
-  const response = await fetch(`${API_BASE_URL}/nl2sql/samples/by_column/${columnId}`, {
+  const response = await request(`${API_BASE_URL}/nl2sql/samples/by_column/${columnId}`, {
     method: 'DELETE',
   })
   if (!response.ok) {
@@ -501,7 +504,7 @@ export async function deleteSamplesByColumn(columnId: number): Promise<number> {
  * 通过数据源进行连接，获取数据库模式信息并存储到MySQL数据库中，并进行向量化
  */
 export async function syncSchema(datasourceId: number): Promise<void> {
-  const response = await fetch(`${API_BASE_URL}/nl2sql/schema/sync/${datasourceId}`, {
+  const response = await request(`${API_BASE_URL}/nl2sql/schema/sync/${datasourceId}`, {
     method: 'POST',
   })
   if (!response.ok) {
@@ -519,7 +522,7 @@ export async function syncSchema(datasourceId: number): Promise<void> {
  * 对数据源进行稠密和稀疏向量化
  */
 export async function vectorizeSchema(datasourceId: number): Promise<void> {
-  const response = await fetch(`${API_BASE_URL}/nl2sql/schema/vectorize/${datasourceId}`, {
+  const response = await request(`${API_BASE_URL}/nl2sql/schema/vectorize/${datasourceId}`, {
     method: 'POST',
   })
   if (!response.ok) {
@@ -540,7 +543,7 @@ export async function linkSchema(datasourceId: number, query: string): Promise<a
   const formData = new FormData()
   formData.append('query', query)
 
-  const response = await fetch(`${API_BASE_URL}/nl2sql/schema/link/${datasourceId}`, {
+  const response = await request(`${API_BASE_URL}/nl2sql/schema/link/${datasourceId}`, {
     method: 'POST',
     body: formData,
   })
@@ -559,7 +562,7 @@ export async function linkSchema(datasourceId: number, query: string): Promise<a
  * 数据库模式信息同步：通过数据源连接获取数据库模式并存储到 MySQL，并进行向量化
  */
 export async function syncDataSource(datasourceId: number): Promise<void> {
-  const response = await fetch(`${API_BASE_URL}/nl2sql/schema/sync/${datasourceId}`, {
+  const response = await request(`${API_BASE_URL}/nl2sql/schema/sync/${datasourceId}`, {
     method: 'POST',
   })
   if (!response.ok) {
@@ -576,7 +579,7 @@ export async function syncDataSource(datasourceId: number): Promise<void> {
  * 向量化数据源：对已同步的模式进行稠密/稀疏向量化
  */
 export async function vectorizeDataSource(datasourceId: number): Promise<void> {
-  const response = await fetch(`${API_BASE_URL}/nl2sql/schema/vectorize/${datasourceId}`, {
+  const response = await request(`${API_BASE_URL}/nl2sql/schema/vectorize/${datasourceId}`, {
     method: 'POST',
   })
   if (!response.ok) {
@@ -594,7 +597,7 @@ export async function vectorizeDataSource(datasourceId: number): Promise<void> {
  * 返回 data/数据表结构模板.xlsx 模板文件，用于批量导入数据库表结构信息
  */
 export async function downloadSchemaTemplate(): Promise<Blob> {
-  const response = await fetch(`${API_BASE_URL}/nl2sql/schema/template`)
+  const response = await request(`${API_BASE_URL}/nl2sql/schema/template`)
   if (!response.ok) {
     throw new Error('下载模板文件失败')
   }
@@ -609,7 +612,7 @@ export async function vectorizeFromExcel(file: File): Promise<void> {
   const formData = new FormData()
   formData.append('file', file)
 
-  const response = await fetch(`${API_BASE_URL}/nl2sql/schema/excel`, {
+  const response = await request(`${API_BASE_URL}/nl2sql/schema/excel`, {
     method: 'POST',
     body: formData,
   })

@@ -1,6 +1,7 @@
 /**
  * 对话相关 API
  */
+import { request } from '@/utils/request'
 
 export interface ChatRequest {
   query: string
@@ -32,7 +33,7 @@ export async function sendNl2SqlChatMessage(request: ChatRequest): Promise<ChatR
   if (request.datasource_id == null) {
     throw new Error('nl2sql 接口需要提供 datasource_id')
   }
-  const response = await fetch(`${API_BASE_URL}/nl2sql/chat`, {
+  const response = await request(`${API_BASE_URL}/nl2sql/chat`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -59,7 +60,7 @@ export function sendDataAgentChatMessageStream(
 ): () => void {
   const abortController = new AbortController()
 
-  fetch(`${API_BASE_URL}/data_agent/chat/stream`, {
+  request(`${API_BASE_URL}/data_agent/chat/stream`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -169,7 +170,7 @@ export function sendNl2SqlChatMessageStream(
     onError?.(new Error('nl2sql 流式接口需要提供 datasource_id，请先选择数据源'))
     return () => {}
   }
-  fetch(`${API_BASE_URL}/nl2sql/chat/stream`, {
+  request(`${API_BASE_URL}/nl2sql/chat/stream`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

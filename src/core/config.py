@@ -86,6 +86,13 @@ class ServerConfig:
     """服务器相关配置"""
     allowed_origins: str = field(default_factory=lambda: get_str_env("ALLOWED_ORIGINS", "http://localhost:3000,http://localhost:3001"))
 
+
+@dataclass(frozen=True)
+class AuthConfig:
+    """认证相关配置（JWT）"""
+    secret: str = field(default_factory=lambda: get_str_env("AUTH_SECRET", ""))
+    expire_seconds: int = field(default_factory=lambda: get_int_env("AUTH_EXPIRE_SECONDS", 7 * 24 * 3600))
+
 @dataclass(frozen=True)
 class EmbeddingConfig:
     """Embedding相关配置"""
@@ -114,6 +121,7 @@ class AppConfig:
     langgraph: LangGraphConfig = field(default_factory=LangGraphConfig)
     search: SearchConfig = field(default_factory=SearchConfig)
     server: ServerConfig = field(default_factory=ServerConfig)
+    auth: AuthConfig = field(default_factory=AuthConfig)
     embedding: EmbeddingConfig = field(default_factory=EmbeddingConfig)
     rerank: RerankConfig = field(default_factory=RerankConfig)
 
