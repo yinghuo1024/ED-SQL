@@ -106,14 +106,16 @@ class ChatMessageService:
         按消息内容关键词搜索当前用户可见的消息（仅搜索 message.content）。
         仅返回当前用户所属会话或未绑定用户的会话中的消息。
         结果按消息创建时间倒序。
+        使用两阶段查询避免 MySQL sort buffer 溢出：先按 (id, create_time) 排序分页，再取完整行。
         """
         if not keyword or not keyword.strip():
             return []
         kw = keyword.strip()
         pattern = f"%{_escape_like(kw)}%"
         with get_system_db().get_session() as session:
-            statement = (
-                select(ChatMessage, ChatSession)
+            # 阶段1：只选 id，按 create_time 排序分页，大幅减少排序占用内存（不包含 content/metadata）
+            id_statement = (
+                select(ChatMessage.id)
                 .join(ChatSession, ChatMessage.session_id == ChatSession.id)
                 .where(
                     or_(
@@ -126,7 +128,21 @@ class ChatMessageService:
                 .limit(limit)
                 .offset(offset)
             )
-            return list(session.exec(statement).all())
+            id_rows = session.exec(id_statement).all()
+            ordered_ids = [r for r in id_rows]
+            if not ordered_ids:
+                return []
+            # 阶段2：按 id 列表取完整消息和会话，排序仅针对本页少量行
+            statement = (
+                select(ChatMessage, ChatSession)
+                .join(ChatSession, ChatMessage.session_id == ChatSession.id)
+                .where(ChatMessage.id.in_(ordered_ids))
+                .order_by(ChatMessage.create_time.desc())
+            )
+            rows = list(session.exec(statement).all())
+            # 保持与阶段1相同的顺序（按 create_time 降序）
+            by_id = {msg.id: (msg, sess) for msg, sess in rows}
+            return [by_id[mid] for mid in ordered_ids if mid in by_id]
 
     @staticmethod
     def count_search_by_content(keyword: str, user_id: int) -> int:
