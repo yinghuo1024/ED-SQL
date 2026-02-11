@@ -97,6 +97,18 @@ class ChatSessionService:
             return True
 
     @staticmethod
+    def unbind_datasource(datasource_id: int) -> int:
+        """将绑定到指定数据源的所有会话解绑（置 datasource_id 为 None）。返回解绑数量。"""
+        with get_system_db().get_session() as session:
+            statement = select(ChatSession).where(ChatSession.datasource_id == datasource_id)
+            sessions = list(session.exec(statement).all())
+            for s in sessions:
+                s.datasource_id = None
+                session.add(s)
+            session.commit()
+            return len(sessions)
+
+    @staticmethod
     def archive(session_id: str, user_id: Optional[int] = None) -> Optional[ChatSession]:
         """归档聊天会话。若传入 user_id 则校验归属。"""
         return ChatSessionService.update(session_id, ChatSessionUpdate(status="archived"), user_id=user_id)

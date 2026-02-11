@@ -7,6 +7,7 @@ from typing import Optional
 
 class Nl2SqlRequest(BaseModel):
     query: str = Field(..., description="自然语言查询")
+    domain_knowledge: str = Field(..., description="领域知识")
     datasource_id: int = Field(..., description="数据源ID")
     thread_id: Optional[str] = Field(None, description="会话ID，不传则服务端自动生成")
 

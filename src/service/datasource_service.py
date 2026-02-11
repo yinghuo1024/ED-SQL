@@ -14,6 +14,7 @@ from src.core.config import get_config
 from src.core.system_database import get_system_db
 from src.models.do import DataSource
 from src.models.dto.request import DataSourceCreate, DataSourceUpdate
+from src.service.user_service import UserService
 
 logger = logging.getLogger(__name__)
 
@@ -22,14 +23,14 @@ class DataSourceService:
     """数据源服务类"""
 
     @staticmethod
-    def create(datasource: DataSourceCreate) -> DataSource:
-        """创建数据源"""
+    def create(datasource: DataSourceCreate, username: Optional[str] = None) -> DataSource:
+        """创建数据源。username 由路由从 request.state.user 传入，用于 SQLite 路径按用户分目录。"""
         # 校验数据库名唯一性
         existing_datasource = DataSourceService.get_by_database_name(datasource.database_name)
         if existing_datasource:
             raise ValueError(f"数据库 '{datasource.database_name}' 已存在")
         
-        connection_url = DataSourceService.build_connection_url(datasource)
+        connection_url = DataSourceService.build_connection_url(datasource, username)
         datasource.connection_url = connection_url
         with get_system_db().get_session() as session:
             db_datasource = DataSource(**datasource.model_dump())
@@ -126,12 +127,40 @@ class DataSourceService:
 
     @staticmethod
     def delete(datasource_id: int, user_id: Optional[int] = None) -> bool:
-        """删除数据源。若传入 user_id 则校验归属，非所属用户返回 False。"""
+        """
+        删除数据源并联动删除其下所有内容。若传入 user_id 则校验归属，非所属用户返回 False。
+        联动删除：该数据源下的列信息 → 表信息 → 解绑绑定该数据源的会话 → 清除检索缓存 → 删除 Milvus 向量集合 → 删除数据源记录。
+        """
         with get_system_db().get_session() as session:
             db_datasource = session.get(DataSource, datasource_id)
             if not db_datasource:
                 return False
             if user_id is not None and db_datasource.user_id is not None and db_datasource.user_id != user_id:
+                return False
+            datasource_name = db_datasource.name
+
+        # 联动删除：在各自事务中执行，避免长事务与跨服务会话混用
+        from src.service.table_service import TableService
+        from src.service.column_service import ColumnService
+        from src.service.chat_session_service import ChatSessionService
+        from src.service.schema_retrieval_service import SchemaRetrievalService
+        from src.service.schema_vectorization_service import SchemaVectorizationService
+
+        tables = TableService.get_all(limit=100000, data_source_id=datasource_id)
+        for t in tables:
+            ColumnService.delete_by_table_id(t.id)
+        TableService.delete_by_datasource_id(datasource_id)
+        ChatSessionService.unbind_datasource(datasource_id)
+        SchemaRetrievalService.clear_cache(datasource_id)
+        try:
+            vec_service = SchemaVectorizationService(collection_name=datasource_name)
+            vec_service.delete_collection()
+        except Exception as e:
+            logger.warning("删除数据源时清理 Milvus 向量集合失败（可忽略）: %s", e)
+
+        with get_system_db().get_session() as session:
+            db_datasource = session.get(DataSource, datasource_id)
+            if not db_datasource:
                 return False
             session.delete(db_datasource)
             session.commit()
@@ -143,15 +172,13 @@ class DataSourceService:
         return DataSourceService.update(datasource_id, DataSourceUpdate(test_status=test_status))
 
     @staticmethod
-    def test_connection(datasource: DataSource) -> dict:
+    def test_connection(datasource: DataSource, username: Optional[str] = None) -> dict:
         """
-        测试数据源连接
-        
-        使用 DBConnectionPool 进行连接测试
-        
+        测试数据源连接。username 由路由从 request.state.user 传入，用于 SQLite 路径按用户分目录。
+
         Args:
             datasource: 数据源对象
-            
+            username: 当前用户名（可选）
         Returns:
             dict: 包含 success (bool) 和 message (str) 的字典
         """
@@ -160,10 +187,10 @@ class DataSourceService:
             # 延迟导入，避免与 src.core.database.__init__（会加载 sql_execute）形成循环导入
             from src.core.database.connection_pool import DBConnectionPool
 
-            # 构建连接URI
+            # 构建连接URI（SQLite 需传入 username 以按用户分目录，由路由从 request.state.user 传入）
             connection_url = datasource.connection_url
             if not connection_url:
-                connection_url = DataSourceService.build_connection_url(datasource)
+                connection_url = DataSourceService.build_connection_url(datasource, username)
             
             # 使用数据源ID和时间戳作为唯一的database_name，避免单例冲突
             # 对于测试连接，每次使用唯一的名称确保创建新的连接池实例
@@ -217,11 +244,12 @@ class DataSourceService:
 
     
     @staticmethod
-    def _resolve_sqlite_path(database_name: str) -> str:
+    def _resolve_sqlite_path(database_name: str, username: Optional[str] = None) -> str:
         """
         根据配置的 path 将 SQLite 的 database_name（数据库名）解析为数据库文件的绝对路径。
         - database_name 仅表示数据库名（如 california_schools、sample），不包含路径。
         - 根目录取自 config.sqlite.path；若 path 为空则使用 project_root / sqlite.dir_name。
+        - 路径中加入用户名字子目录（由调用方从 request.state.user 等传入）：base_dir/用户名/name.sqlite（如 bird 则为 base_dir/bird/name.sqlite）。
         - 文件名：database_name 不含 .sqlite 时自动追加 .sqlite。
         """
         name = (database_name or "").strip()
@@ -233,11 +261,14 @@ class DataSourceService:
         config = get_config()
         base_dir = Path(config.sqlite.path) if config.sqlite.path else (config.project_root / config.sqlite.dir_name)
         base_dir = base_dir.resolve()
+        user_part = (username or "").strip()
+        if user_part:
+            base_dir = base_dir / user_part
         base_dir.mkdir(parents=True, exist_ok=True)
         return str((base_dir / name).resolve())
 
     @staticmethod
-    def build_connection_url(datasource: Union[DataSource, DataSourceCreate]) -> str:
+    def build_connection_url(datasource: Union[DataSource, DataSourceCreate], username: Optional[str] = None) -> str:
         """
         构建数据库连接URL
         
@@ -260,7 +291,13 @@ class DataSourceService:
         if db_type == "sqlite":
             if not (datasource.database_name or "").strip():
                 raise ValueError("SQLite 数据源必须填写 database_name（数据库名，如 california_schools 或 sample）")
-            path = DataSourceService._resolve_sqlite_path(datasource.database_name.strip())
+            # 若未传入 username 但有 user_id，从用户表解析用户名，确保路径按用户分目录
+            resolved_username = (username or "").strip()
+            if not resolved_username and getattr(datasource, "user_id", None):
+                user = UserService.get_by_id(datasource.user_id)
+                if user and user.username:
+                    resolved_username = (user.username or "").strip()
+            path = DataSourceService._resolve_sqlite_path(datasource.database_name.strip(), resolved_username or None)
             if path.startswith("/"):
                 return f"sqlite://{path}"
             return f"sqlite:///{path}"

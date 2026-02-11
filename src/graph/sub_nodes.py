@@ -70,10 +70,11 @@ async def generate_sql(state: NL2SQLState, config: RunnableConfig) -> Dict[str, 
     revision_plan_str = "\n".join(revision_plan) if revision_plan else ""
     generated_sql_list = state.get("generated_sql") or []
     previous_sql = generated_sql_list[-1] if generated_sql_list else None
+    domain_knowledge = state.get("domain_knowledge") or ""
 
     try:
         new_sql, usage = await ExecutionDrivenNL2SQL.generate_sql(
-            query, M_schema_str, revision_plan_str, previous_sql
+            query, M_schema_str, revision_plan_str, previous_sql, domain_knowledge=domain_knowledge
         )
         updated_usage = update_usage_in_state(state, usage)
         if not new_sql:

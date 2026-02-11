@@ -6,9 +6,10 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Query, Path, Depends
 
 from src.service.datasource_service import DataSourceService
+from src.service.user_service import UserService
 from src.models.dto.request import DataSourceCreate, DataSourceUpdate
 from src.models.dto.response import GeneralResponse
-from src.server.deps import get_current_user_id
+from src.server.deps import get_current_user_id, get_current_user
 
 logger = logging.getLogger(__name__)
 
@@ -17,7 +18,7 @@ router = APIRouter(prefix="/api/nl2sql/schema/datasource", tags=["nl2sql - schem
 @router.post("/create", response_model=GeneralResponse)
 async def create_datasource(
     request: DataSourceCreate,
-    current_user_id: int = Depends(get_current_user_id),
+    current_user: dict = Depends(get_current_user),
 ):
     """
     创建数据源（归属当前登录用户，user_id 由服务端从上下文获取）。
@@ -35,9 +36,15 @@ async def create_datasource(
     """
     try:
         data = request.model_dump(exclude={"user_id"})
-        data["user_id"] = current_user_id
+        data["user_id"] = current_user["id"]
         datasource_create = DataSourceCreate(**data)
-        datasource = DataSourceService.create(datasource_create)
+        # 确保 SQLite 路径能按用户分目录：优先用 JWT 中的 username，否则从用户表按 user_id 查询
+        username = (current_user.get("username") or "").strip()
+        if not username and current_user.get("id"):
+            u = UserService.get_by_id(current_user["id"])
+            if u and u.username:
+                username = (u.username or "").strip()
+        datasource = DataSourceService.create(datasource_create, username=username or None)
         return GeneralResponse(
             success=True, 
             data=datasource,
@@ -147,19 +154,22 @@ async def delete_datasource(
 @router.post("/{datasource_id}/test-connection", response_model=GeneralResponse)
 async def test_connection(
     datasource_id: int = Path(..., description="数据源ID", gt=0),
-    current_user_id: int = Depends(get_current_user_id),
+    current_user: dict = Depends(get_current_user),
 ):
     """
     测试数据源连接，仅允许测试当前用户所属的数据源。user_id 从登录上下文获取。
     测试结果会更新到数据源的 `test_status` 字段：success / failed / unknown
     """
     try:
-        datasource = DataSourceService.get_by_id(datasource_id, user_id=current_user_id)
+        datasource = DataSourceService.get_by_id(datasource_id, user_id=current_user["id"])
         if not datasource:
             raise HTTPException(status_code=404, detail=f"数据源 {datasource_id} 不存在")
-        
-        # 调用测试连接方法，该方法已经处理了所有异常并返回结果字典
-        result = DataSourceService.test_connection(datasource)
+        username = (current_user.get("username") or "").strip()
+        if not username and current_user.get("id"):
+            u = UserService.get_by_id(current_user["id"])
+            if u and u.username:
+                username = (u.username or "").strip()
+        result = DataSourceService.test_connection(datasource, username=username or None)
         
         # 无论成功还是失败，都返回结果（不抛出异常）
         # 这样前端可以根据 success 字段判断结果

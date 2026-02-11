@@ -21,17 +21,18 @@ class ExecutionDrivenNL2SQL:
         query: str,
         M_schema_str: str,
         revision_plan: str,
-        previous_sql: Optional[str]
+        previous_sql: Optional[str],
+        domain_knowledge: str = "",
     ) -> Optional[str]:
         """
         使用 LLM 生成 SQL
         
         Args:
-            messages: 对话历史
             query: 用户问题
             M_schema_str: 数据库模式信息字符串
             revision_plan: 修订计划（如果需要修正之前的 SQL）
             previous_sql: 之前生成的 SQL（如果需要修正）
+            domain_knowledge: 与问题相关的领域知识，用于 sql_generation 模板渲染
             
         Returns:
             生成的 SQL 字符串，失败返回 None
@@ -47,8 +48,9 @@ class ExecutionDrivenNL2SQL:
         extra_context = "\n".join(extra_context_parts) if extra_context_parts else ""
         
         try:
-            # 加载 prompt 模板
-            system_prompt = apply_system_prompt_template("sql_generation", {})
+            # 加载 prompt 模板（传入 domain_knowledge 供 sql_generation.md 渲染）
+            template_vars = {"domain_knowledge": domain_knowledge or ""}
+            system_prompt = apply_system_prompt_template("sql_generation", template_vars)
         
             user_prompt = f"""
                 用户问题: {query}

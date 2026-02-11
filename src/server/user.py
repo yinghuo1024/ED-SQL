@@ -32,7 +32,7 @@ async def login(request: UserLogin):
     if not user:
         raise HTTPException(status_code=401, detail="用户名或密码错误")
     try:
-        token = create_token(user.id)
+        token = create_token(user.id, user.username or "")
     except ValueError as e:
         raise HTTPException(status_code=500, detail="服务端认证配置异常，无法签发 token")
     data = _user_to_response(user)

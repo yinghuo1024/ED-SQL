@@ -48,6 +48,7 @@ class Nl2SqlAgent(GraphStreaming):
         user_query: str,
         thread_id: str,
         datasource_id: int,
+        domain_knowledge: str,
         *,
         user_id: Optional[int] = None,
     ):
@@ -59,6 +60,7 @@ class Nl2SqlAgent(GraphStreaming):
                 }
             ],
             "query": user_query,  # 使用正确的字段名，与 state 定义一致
+            "domain_knowledge": domain_knowledge,
         }
 
         workflow_config = {
@@ -92,6 +94,7 @@ class Nl2SqlAgent(GraphStreaming):
     async def stream(
         self,
         user_query: str,
+        domain_knowledge: str,
         thread_id: str,
         datasource_id: int,
         *,
@@ -105,6 +108,7 @@ class Nl2SqlAgent(GraphStreaming):
                 }
             ],
             "query": user_query,  # 使用正确的字段名
+            "domain_knowledge": domain_knowledge,
         }
 
         workflow_config = {

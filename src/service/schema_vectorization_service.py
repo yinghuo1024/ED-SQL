@@ -278,63 +278,42 @@ class SchemaVectorizationService:
             self.logger.error(f"稀疏向量插入失败: {e}", exc_info=True)
             raise
 
+    def _drop_collection_with_fresh_client(self, collection_name: str) -> bool:
+        """使用新的临时客户端删除单个集合，避免连续 drop 时连接失效。"""
+        with self._get_temp_client() as temp_client:
+            if self._check_collection_exists(collection_name, use_cache=True):
+                temp_client.drop_collection(collection_name=collection_name)
+                with self._cache_lock:
+                    if collection_name in self._collection_cache:
+                        del self._collection_cache[collection_name]
+                self.logger.info(f"向量集合 {collection_name} 已删除")
+                return True
+        return False
+
     def delete_collection(self) -> bool:
         """
-        删除当前集合的所有向量数据
-        
+        删除当前集合的所有向量数据（稠密与稀疏各用独立临时客户端，避免连续 drop 导致连接失效）。
         Returns:
             bool: 是否删除了至少一个集合
         """
         deleted_any = False
-        
         try:
-            with self._get_temp_client() as temp_client:
-                # 删除稠密向量集合
-                if self._check_collection_exists(self.dense_collection_name, use_cache=True):
-                    temp_client.drop_collection(collection_name=self.dense_collection_name)
-                    deleted_any = True
-                    
-                    # 清除缓存
-                    with self._cache_lock:
-                        if self.dense_collection_name in self._collection_cache:
-                            del self._collection_cache[self.dense_collection_name]
-                    
-                    # 关闭并重置 vector_service
-                    if self.vector_service:
-                        self.vector_service.close()
-                        self.vector_service = None
-                    
-                    self.logger.info(f"稠密向量集合 {self.dense_collection_name} 已删除")
-                else:
-                    self.logger.debug(f"稠密向量集合 {self.dense_collection_name} 不存在，无需删除")
-                
-                # 删除稀疏向量集合
-                if self._check_collection_exists(self.sparse_collection_name, use_cache=True):
-                    temp_client.drop_collection(collection_name=self.sparse_collection_name)
-                    deleted_any = True
-                    
-                    # 清除缓存
-                    with self._cache_lock:
-                        if self.sparse_collection_name in self._collection_cache:
-                            del self._collection_cache[self.sparse_collection_name]
-                    
-                    # 关闭并重置 sparse_service
-                    if self.sparse_service:
-                        self.sparse_service.close()
-                        self.sparse_service = None
-                    
-                    self.logger.info(f"稀疏向量集合 {self.sparse_collection_name} 已删除")
-                else:
-                    self.logger.debug(f"稀疏向量集合 {self.sparse_collection_name} 不存在，无需删除")
-            
+            if self._drop_collection_with_fresh_client(self.dense_collection_name):
+                deleted_any = True
+            if self.vector_service:
+                self.vector_service.close()
+                self.vector_service = None
+
+            if self._drop_collection_with_fresh_client(self.sparse_collection_name):
+                deleted_any = True
+            if self.sparse_service:
+                self.sparse_service.close()
+                self.sparse_service = None
+
             return deleted_any
-            
         except Exception as e:
             self.logger.error(f"删除集合失败: {e}", exc_info=True)
             raise
-        finally:
-            if temp_client:
-                temp_client.close()
     
     def get_all_data(self, collection_name: str) -> List[Dict[str, Any]]:
         """

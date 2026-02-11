@@ -14,10 +14,10 @@ AUTH_EXPIRE_SECONDS = get_int_env("AUTH_EXPIRE_SECONDS", 7 * 24 * 3600)
 JWT_ALGORITHM = "HS256"
 
 
-def create_token(user_id: int) -> str:
+def create_token(user_id: int, username: str = "") -> str:
     """
     为已登录用户生成 JWT。
-    payload 使用短字段名以缩短 token：s=user_id, e=过期时间戳。
+    payload 使用短字段名以缩短 token：s=user_id, e=过期时间戳, username=用户名（供请求上下文使用）。
     """
     if not AUTH_SECRET:
         raise ValueError("AUTH_SECRET 未配置，无法签发 JWT")
@@ -25,6 +25,7 @@ def create_token(user_id: int) -> str:
     payload = {
         "s": user_id,
         "e": int((now + timedelta(seconds=AUTH_EXPIRE_SECONDS)).timestamp()),
+        "username": username or "",
     }
     return jwt.encode(payload, AUTH_SECRET, algorithm=JWT_ALGORITHM)
 
