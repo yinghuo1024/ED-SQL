@@ -411,7 +411,7 @@ body {
   padding: 2rem;
 }
 
-/* 滚动条样式 - 简洁 */
+/* 滚动条样式 - 不滚动时不显示，悬停或拖动时显示 */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -422,10 +422,14 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--border-medium);
+  background: transparent;
   border-radius: var(--radius-full);
 }
 
 ::-webkit-scrollbar-thumb:hover {
+  background: var(--border-medium);
+}
+
+::-webkit-scrollbar-thumb:active {
   background: var(--text-muted);
 }

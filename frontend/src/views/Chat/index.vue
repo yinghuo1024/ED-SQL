@@ -672,11 +672,14 @@ onMounted(async () => {
     background: transparent;
   }
   &::-webkit-scrollbar-thumb {
-    background: var(--border-medium);
+    background: transparent;
     border-radius: var(--radius-full);
-    &:hover {
-      background: var(--text-muted);
-    }
+  }
+  &:hover::-webkit-scrollbar-thumb {
+    background: var(--border-medium);
+  }
+  &::-webkit-scrollbar-thumb:hover {
+    background: var(--text-muted);
   }
 }
 

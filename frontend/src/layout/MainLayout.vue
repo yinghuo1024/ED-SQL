@@ -388,7 +388,29 @@ onMounted(() => {
   border-radius: var(--radius-2xl) 0 0 var(--radius-2xl);
   box-shadow: var(--shadow-lg);
   margin: 8px 0 8px 0;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
+  
+  &::-webkit-scrollbar {
+    width: 6px;
+  }
+  
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  
+  &::-webkit-scrollbar-thumb {
+    background: transparent;
+    border-radius: var(--radius-full);
+  }
+  
+  &:hover::-webkit-scrollbar-thumb {
+    background: var(--border-medium);
+  }
+  
+  &::-webkit-scrollbar-thumb:hover {
+    background: var(--text-muted);
+  }
 }
 
 /* ========================================
@@ -715,7 +737,7 @@ onMounted(() => {
 }
 
 /* ========================================
-   滚动条
+   滚动条（不滚动时不显示）
    ======================================== */
 .sidebar {
   &::-webkit-scrollbar {
@@ -727,8 +749,12 @@ onMounted(() => {
   }
   
   &::-webkit-scrollbar-thumb {
-    background: var(--border-medium);
+    background: transparent;
     border-radius: var(--radius-full);
+  }
+  
+  &:hover::-webkit-scrollbar-thumb {
+    background: var(--border-medium);
   }
   
   &::-webkit-scrollbar-thumb:hover {

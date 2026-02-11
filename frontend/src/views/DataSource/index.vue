@@ -34,6 +34,17 @@
         <div class="flex items-center gap-2 flex-shrink-0">
           <template v-if="currentLevel === 'datasource'">
             <el-button :icon="Refresh" @click="loadDataSources" :loading="loading">刷新</el-button>
+            <el-button :icon="Download" @click="handleDownloadTemplate">下载模板</el-button>
+            <el-button :icon="Upload" :loading="excelUploading" @click="triggerExcelUpload">
+              Excel 导入
+            </el-button>
+            <input
+              ref="excelFileInputRef"
+              type="file"
+              accept=".xlsx,.xls"
+              class="hidden"
+              @change="onExcelFileChange"
+            />
             <el-button type="primary" :icon="Plus" @click="handleCreate">新建数据源</el-button>
           </template>
           <template v-else>
@@ -75,7 +86,7 @@
               </div>
               <div class="card-actions" @click.stop>
                 <el-dropdown @command="(cmd) => handleDataSourceAction(cmd, ds)" trigger="click">
-                  <el-button type="text" :icon="MoreFilled" size="small" />
+                  <el-button link :icon="MoreFilled" size="small" />
                   <template #dropdown>
                     <el-dropdown-menu>
                       <el-dropdown-item :command="'test'" :icon="Connection">测试连接</el-dropdown-item>
@@ -530,6 +541,8 @@ import {
   ArrowLeft,
   Rank,
   InfoFilled,
+  Download,
+  Upload,
 } from '@element-plus/icons-vue'
 import {
   getDataSources,
@@ -555,6 +568,8 @@ import {
   deleteSample,
   syncDataSource,
   vectorizeDataSource,
+  downloadSchemaTemplate,
+  vectorizeFromExcel,
   type Table,
   type TableCreate,
   type Column,
@@ -571,6 +586,8 @@ const selectedDataSource = ref<DataSource | null>(null)
 const testingIds = ref(new Set<number>())
 const syncingIds = ref(new Set<number>())
 const vectorizingIds = ref(new Set<number>())
+const excelUploading = ref(false)
+const excelFileInputRef = ref<HTMLInputElement | null>(null)
 
 // 表单相关
 const dialogVisible = ref(false)
@@ -625,6 +642,7 @@ const loadDataSources = async () => {
 // 进入表列表（点击数据源卡片）
 const enterTableList = async (ds: DataSource) => {
   currentDataSource.value = ds
+  currentDataSourceForTable.value = ds
   currentTable.value = null
   currentColumn.value = null
   currentLevel.value = 'table'
@@ -634,6 +652,7 @@ const enterTableList = async (ds: DataSource) => {
 // 进入列列表（点击表行）
 const enterColumnList = (row: Table) => {
   currentTable.value = row
+  tableForColumn.value = row
   currentColumn.value = null
   currentLevel.value = 'column'
   selectedTable.value = row
@@ -643,6 +662,7 @@ const enterColumnList = (row: Table) => {
 // 进入值列表（点击列行或「样本值」）
 const enterValueList = async (row: Column) => {
   currentColumn.value = row
+  columnForValue.value = row
   currentLevel.value = 'value'
   selectedColumn.value = row
   await loadSamples(row.id)
@@ -733,6 +753,44 @@ const handleVectorize = async (ds: DataSource) => {
     const next = new Set(vectorizingIds.value)
     next.delete(ds.id)
     vectorizingIds.value = next
+  }
+}
+
+// 下载表结构 Excel 模板
+const handleDownloadTemplate = async () => {
+  try {
+    const blob = await downloadSchemaTemplate()
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = '数据表结构模板.xlsx'
+    a.click()
+    URL.revokeObjectURL(url)
+    ElMessage.success('模板下载成功')
+  } catch (error: any) {
+    ElMessage.error(error.message || '下载模板失败')
+  }
+}
+
+// 触发 Excel 文件选择
+const triggerExcelUpload = () => {
+  excelFileInputRef.value?.click()
+}
+
+// Excel 文件选择后上传并向量化
+const onExcelFileChange = async (e: Event) => {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  excelUploading.value = true
+  try {
+    await vectorizeFromExcel(file)
+    ElMessage.success('Excel 导入并向量化成功')
+  } catch (error: any) {
+    ElMessage.error(error.message || 'Excel 导入失败')
+  } finally {
+    excelUploading.value = false
+    input.value = ''
   }
 }
 
@@ -840,8 +898,17 @@ const currentColumn = ref<Column | null>(null)
 
 const tablesForTab = ref<Table[]>([])
 const tablesLoading = ref(false)
+const currentDataSourceForTable = ref<DataSource | null>(null)
+
+const tablesForColumnTab = ref<Table[]>([])
+const tableForColumn = ref<Table | null>(null)
 const columnsForTab = ref<Column[]>([])
 const columnsLoading = ref(false)
+
+const tablesForValueTab = ref<Table[]>([])
+const tableForValue = ref<Table | null>(null)
+const columnsForValueTab = ref<Column[]>([])
+const columnForValue = ref<Column | null>(null)
 
 // 对话框与表单共用
 const selectedTable = ref<Table | null>(null)
@@ -922,8 +989,10 @@ const loadTablesForTableTab = async (dataSourceId: number) => {
 const onDataSourceForTableChange = (ds: DataSource | null) => {
   if (!ds) {
     tablesForTab.value = []
+    currentDataSourceForTable.value = null
     return
   }
+  currentDataSourceForTable.value = ds
   currentDataSource.value = ds
   loadTablesForTableTab(ds.id)
 }
@@ -967,8 +1036,10 @@ const onDataSourceForColumnChange = (ds: DataSource | null) => {
 const onTableForColumnChange = (t: Table | null) => {
   if (!t) {
     columnsForTab.value = []
+    tableForColumn.value = null
     return
   }
+  tableForColumn.value = t
   selectedTable.value = t
   loadColumnsForColumnTab(t.id)
 }
@@ -1015,33 +1086,39 @@ const onDataSourceForValueChange = (ds: DataSource | null) => {
 const onTableForValueChange = (t: Table | null) => {
   if (!t) {
     columnsForValueTab.value = []
+    tableForValue.value = null
     columnForValue.value = null
     samples.value = []
     return
   }
+  tableForValue.value = t
   loadColumnsForValueTab(t.id)
 }
 
 const onColumnForValueChange = async (c: Column | null) => {
   if (!c) {
     samples.value = []
+    columnForValue.value = null
     return
   }
+  columnForValue.value = c
   selectedColumn.value = c
   await loadSamples(c.id)
 }
 
-// 列 Tab 中新建列：用当前选中的表
+// 列 Tab 中新建列：用当前选中的表（Tab 选择器）或层级钻取当前表
 const handleCreateColumnFromTab = () => {
-  if (!tableForColumn.value) return
-  selectedTable.value = tableForColumn.value
+  const tbl = tableForColumn.value || currentTable.value
+  if (!tbl) return
+  selectedTable.value = tbl
   handleCreateColumn()
 }
 
-// 值 Tab 中新建样本值：用当前选中的列
+// 值 Tab 中新建样本值：用当前选中的列（Tab 选择器）或层级钻取当前列
 const handleCreateSampleFromTab = () => {
-  if (!columnForValue.value) return
-  selectedColumn.value = columnForValue.value
+  const col = columnForValue.value || currentColumn.value
+  if (!col) return
+  selectedColumn.value = col
   handleCreateSample()
 }
 
@@ -1252,11 +1329,13 @@ const loadSamples = async (columnId: number) => {
   samplesLoading.value = true
   try {
     const response = await getSamples({ column_id: columnId })
-    samples.value = response.items.map((sample) => ({
+    const items = Array.isArray(response) ? response : (response?.items ?? [])
+    samples.value = items.map((sample) => ({
       ...sample,
       sample_data_display: formatSampleDataForDisplay(sample.sample_data),
     }))
   } catch (error: any) {
+    samples.value = []
     ElMessage.error(error.message || '加载样本列表失败')
   } finally {
     samplesLoading.value = false
@@ -1405,6 +1484,14 @@ onMounted(() => {
 </script>
 
 <style lang="scss" scoped>
+.hidden {
+  position: absolute;
+  width: 0;
+  height: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
 /* ========================================
    数据源管理 - ChatGPT 风格白色主题
    ======================================== */
@@ -1573,14 +1660,72 @@ onMounted(() => {
 }
 
 /* ========================================
+   主内容区
+   ======================================== */
+.main-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  
+  &::-webkit-scrollbar {
+    width: 6px;
+  }
+  
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  
+  &::-webkit-scrollbar-thumb {
+    background: transparent;
+    border-radius: var(--radius-full);
+  }
+  
+  &:hover::-webkit-scrollbar-thumb {
+    background: var(--border-medium);
+  }
+  
+  &::-webkit-scrollbar-thumb:hover {
+    background: var(--text-muted);
+  }
+}
+
+/* ========================================
    内容面板（无额外背景框线）
    ======================================== */
 .content-panel {
   /* 不添加额外边框、背景、阴影，内容直接展示 */
+  height: 100%;
+  display: flex;
+  flex-direction: column;
 }
 
 .tab-content {
   padding: 20px;
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  
+  &::-webkit-scrollbar {
+    width: 6px;
+  }
+  
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  
+  &::-webkit-scrollbar-thumb {
+    background: transparent;
+    border-radius: var(--radius-full);
+  }
+  
+  &:hover::-webkit-scrollbar-thumb {
+    background: var(--border-medium);
+  }
+  
+  &::-webkit-scrollbar-thumb:hover {
+    background: var(--text-muted);
+  }
 }
 
 .empty-state {
