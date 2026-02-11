@@ -10,6 +10,7 @@ class Nl2SqlRequest(BaseModel):
     domain_knowledge: str = Field(..., description="领域知识")
     datasource_id: int = Field(..., description="数据源ID")
     thread_id: Optional[str] = Field(None, description="会话ID，不传则服务端自动生成")
+    return_state_only: bool = Field(False, description="为 true 时仅返回序列化后的 graph state，不做 NL2SQLResult 封装（仅非流式接口生效）")
 
 class Nl2SqlResponse(BaseModel):
     success: bool = Field(..., description="是否成功")

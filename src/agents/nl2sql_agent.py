@@ -51,6 +51,7 @@ class Nl2SqlAgent(GraphStreaming):
         domain_knowledge: str,
         *,
         user_id: Optional[int] = None,
+        return_state_only: bool = False,
     ):
         workflow_input = {
             "messages": [
@@ -72,15 +73,15 @@ class Nl2SqlAgent(GraphStreaming):
 
         state = await self.graph.ainvoke(workflow_input, workflow_config)
         self.logger.debug("run completed, state keys: %s", list(state.keys()) if isinstance(state, dict) else type(state).__name__)
-        
+
+        if return_state_only:
+            return self._state_to_serializable(state)
+
         # 安全获取 generated_sql 的最后一个元素
         generated_sql_list = state.get("generated_sql") or []
         last_sql = generated_sql_list[-1] if generated_sql_list else None
-        
-        # 获取执行结果
         sql_execution_result_list = state.get("sql_execution_result") or []
         last_execution_result = sql_execution_result_list[-1] if sql_execution_result_list else None
-        
         return NL2SQLResult(
             success=state.get("success", False),
             sql=last_sql,
