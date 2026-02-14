@@ -77,14 +77,12 @@ class Nl2SqlAgent(GraphStreaming):
         if return_state_only:
             return self._state_to_serializable(state)
 
-        # 安全获取 generated_sql 的最后一个元素
         generated_sql_list = state.get("generated_sql") or []
-        last_sql = generated_sql_list[-1] if generated_sql_list else None
         sql_execution_result_list = state.get("sql_execution_result") or []
         last_execution_result = sql_execution_result_list[-1] if sql_execution_result_list else None
         return NL2SQLResult(
             success=state.get("success", False),
-            sql=last_sql,
+            sql=generated_sql_list,
             execution_result=last_execution_result,
             tool_call_history=state.get("tool_call_history", []),
             tool_call_count=state.get("tool_call_count", {}),

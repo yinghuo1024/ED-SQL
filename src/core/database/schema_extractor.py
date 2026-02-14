@@ -387,13 +387,108 @@ class SchemaExtractor:
             logger.error(f"提取数据库模式信息失败: {e}", exc_info=True)
             raise
     
+    def get_join_relationships(self, table_names: List[str]) -> List[Dict[str, str]]:
+        """
+        获取指定表之间的主键/外键关联，用于多表 JOIN 时正确书写 ON 条件。
+        若数据库有外键约束则优先使用；若无（如 SQLite 常无 FK），则按「同名列」推断关联。
+
+        Args:
+            table_names: 参与模式链接的表名列表（如 schema_candidates 涉及的表）
+
+        Returns:
+            List[Dict]: 每项为 {"left_table", "left_column", "right_table", "right_column"}，
+                表示 left_table.left_column = right_table.right_column 可用于 JOIN。
+        """
+        if not table_names:
+            return []
+        table_set = set(table_names)
+        seen = set()  # (min(t1,t2), col, max(t1,t2)) 去重
+        relationships: List[Dict[str, str]] = []
+
+        # 1) 优先从外键获取
+        for table_name in table_names:
+            try:
+                fk_list = self.get_foreign_keys_info(table_name)
+                for fk in fk_list:
+                    referred = fk.get("referred_table")
+                    if referred not in table_set:
+                        continue
+                    constrained = fk.get("constrained_columns") or []
+                    referred_cols = fk.get("referred_columns") or []
+                    if not constrained or not referred_cols:
+                        continue
+                    left_t, right_t = table_name, referred
+                    left_c, right_c = constrained[0], referred_cols[0]
+                    key = (min(left_t, right_t), left_c if left_t < right_t else right_c, max(left_t, right_t))
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    relationships.append({
+                        "left_table": left_t,
+                        "left_column": left_c,
+                        "right_table": right_t,
+                        "right_column": right_c,
+                    })
+            except Exception as e:
+                logger.debug("get_foreign_keys_info %s: %s", table_name, e)
+                continue
+
+        # 2) 若无任何 FK（常见于 SQLite），用「同名列」及「同义列名」推断
+        if not relationships:
+            try:
+                table_columns: Dict[str, Dict[str, str]] = {}  # table -> col_orig -> col_orig
+                for t in table_names:
+                    cols = self.get_columns_info(t)
+                    table_columns[t] = {c: c for c in cols.keys() if not c.startswith("_")}
+                # 同义列名（不同表可能用不同名表示同一主键，如 cds / CDSCode）
+                alias_pairs = [("cds", "cdscode"), ("cdscode", "cds")]
+                tables_sorted = sorted(table_names)
+                for i in range(len(tables_sorted)):
+                    for j in range(i + 1, len(tables_sorted)):
+                        t1, t2 = tables_sorted[i], tables_sorted[j]
+                        cols1, cols2 = table_columns.get(t1, {}), table_columns.get(t2, {})
+                        keys1, keys2 = set(cols1.keys()), set(c.lower() for c in cols2.keys())
+                        for orig1 in cols1.values():
+                            low1 = orig1.lower()
+                            key = (t1, orig1, t2)
+                            if key in seen:
+                                continue
+                            # 同名列
+                            if low1 in keys2:
+                                orig2 = next((c for c in cols2 if c.lower() == low1), orig1)
+                                seen.add(key)
+                                relationships.append({
+                                    "left_table": t1,
+                                    "left_column": orig1,
+                                    "right_table": t2,
+                                    "right_column": orig2,
+                                })
+                                continue
+                            # 同义列名（如 cds <-> CDSCode）
+                            for a, b in alias_pairs:
+                                if low1 == a and b in keys2:
+                                    orig2 = next((c for c in cols2 if c.lower() == b), None)
+                                    if orig2 and (t1, orig1, t2) not in seen:
+                                        seen.add((t1, orig1, t2))
+                                        relationships.append({
+                                            "left_table": t1,
+                                            "left_column": orig1,
+                                            "right_table": t2,
+                                            "right_column": orig2,
+                                        })
+                                    break
+            except Exception as e:
+                logger.debug("infer join from common columns: %s", e)
+
+        return relationships
+
     def extract_table_schema(self, table_name: str) -> Optional[Dict[str, Any]]:
         """
         提取单个表的模式信息
-        
+
         Args:
             table_name: 表名
-            
+
         Returns:
             Optional[Dict[str, Any]]: 表模式信息，如果表不存在则返回 None
         """
@@ -402,12 +497,12 @@ class SchemaExtractor:
             if table_name not in tables:
                 logger.warning(f"表 {table_name} 不存在")
                 return None
-            
+
             table_comment = self.get_table_comment(table_name)
             columns = self.get_columns_info(table_name)
             indexes = self.get_indexes_info(table_name)
             foreign_keys = self.get_foreign_keys_info(table_name)
-            
+
             return {
                 'table_name': table_name,
                 'table_comment': table_comment,

@@ -1,4 +1,5 @@
 import logging
+import re
 from typing import List, Dict, Any, Optional
 
 from src.core.llms import get_llm_by_type
@@ -10,11 +11,106 @@ from ..utils import ainvoke_llm_with_usage
 
 logger = logging.getLogger(__name__)
 
+# MySQL → SQLite 常见函数映射（正则替换），用于后处理 LLM 输出中残余的 MySQL 语法
+_MYSQL_TO_SQLITE_PATTERNS = [
+    # NOW() → datetime('now')
+    (re.compile(r"\bNOW\s*\(\s*\)", re.IGNORECASE), "datetime('now')"),
+    # CURDATE() → date('now')
+    (re.compile(r"\bCURDATE\s*\(\s*\)", re.IGNORECASE), "date('now')"),
+    # YEAR(col) → CAST(strftime('%Y', col) AS INTEGER)
+    (re.compile(r"\bYEAR\s*\(\s*([^)]+?)\s*\)", re.IGNORECASE), r"CAST(strftime('%Y', \1) AS INTEGER)"),
+    # MONTH(col) → CAST(strftime('%m', col) AS INTEGER)
+    (re.compile(r"\bMONTH\s*\(\s*([^)]+?)\s*\)", re.IGNORECASE), r"CAST(strftime('%m', \1) AS INTEGER)"),
+    # DAY(col) → CAST(strftime('%d', col) AS INTEGER)
+    (re.compile(r"\bDAY\s*\(\s*([^)]+?)\s*\)", re.IGNORECASE), r"CAST(strftime('%d', \1) AS INTEGER)"),
+    # CONCAT(a, b, ...) → a || b || ...  (简单场景，最多 5 个参数)
+    (re.compile(r"\bCONCAT\s*\(\s*([^,)]+?)\s*,\s*([^)]+?)\s*\)", re.IGNORECASE), r"\1 || \2"),
+    # IF(cond, true_val, false_val) → IIF(cond, true_val, false_val)（SQLite 不支持 MySQL 的 IF）
+    (re.compile(r"\bIF\s*\(\s*([^,]+?)\s*,\s*([^,]+?)\s*,\s*([^)]+?)\s*\)", re.IGNORECASE), r"IIF(\1, \2, \3)"),
+]
+
 
 class ExecutionDrivenNL2SQL:
     """
     ED-SQL, Execution Driven NL2SQL
     """
+
+    @staticmethod
+    def _extract_db_type(m_schema_str: str) -> str:
+        """从 M_schema_str 中提取数据库类型（sqlite/mysql/postgresql），默认 mysql。"""
+        m = re.search(r'【DB_TYPE】\s*(\w+)', m_schema_str or "")
+        return m.group(1).lower().strip() if m else "mysql"
+
+    @staticmethod
+    def _extract_column_names_from_schema(m_schema_str: str) -> set:
+        """
+        从 M_schema_str 中提取所有列名。
+        列名是 Schema 区块中每行括号内的第一个逗号前的内容，如：
+            (School Code, ..., ..., Examples: [...])
+        """
+        columns = set()
+        for line in m_schema_str.split('\n'):
+            stripped = line.strip()
+            if stripped.startswith('(') and ',' in stripped:
+                col_name = stripped[1:].split(',', 1)[0].strip()
+                if col_name:
+                    columns.add(col_name)
+        return columns
+
+    @staticmethod
+    def _quote_multiword_columns(sql: str, m_schema_str: str) -> str:
+        """
+        后处理：自动为 SQL 中未加引号的含空格列名加上反引号。
+
+        典型错误如 `f.School Code` 被 SQL 引擎解析为 `f.School` + `Code`（语法错误），
+        修复为 `f.`School Code``。
+
+        还处理含括号的列名，如 `Enrollment (K-12)` → ``Enrollment (K-12)``
+        """
+        all_columns = ExecutionDrivenNL2SQL._extract_column_names_from_schema(m_schema_str)
+        # 只处理需要引用的列名（含空格或特殊字符）
+        cols_need_quoting = {
+            c for c in all_columns
+            if ' ' in c or '(' in c or ')' in c or '-' in c
+        }
+        if not cols_need_quoting:
+            return sql
+
+        # 按长度降序排列，避免短名误匹配长名的子串
+        for col in sorted(cols_need_quoting, key=len, reverse=True):
+            escaped = re.escape(col)
+            # 模式1: alias.Column Name（最常见）—— 只匹配未被引号包裹的
+            # 例如 f.School Code → f.`School Code`
+            pattern = re.compile(
+                r'(\b\w+\.)(?![`"\'])(' + escaped + r')(?![`"\w])'
+            )
+            sql = pattern.sub(lambda m: m.group(1) + '`' + col + '`', sql)
+
+            # 模式2: 在 SELECT / ON / WHERE / BY / , 之后直接出现的未引用列名
+            # 例如 ORDER BY School Code → ORDER BY `School Code`
+            pattern2 = re.compile(
+                r'(?<=\s)(?![`"\'])(' + escaped + r')(?![`"\w])'
+            )
+            # 仅当该列名在 SQL 中出现且未被引用时才替换
+            # 用回调避免替换已经被引号包裹的
+            def _safe_replace(match, _col=col):
+                start = match.start()
+                # 检查前一个非空白字符是否是引号
+                prefix = sql[:start].rstrip()
+                if prefix and prefix[-1] in ('`', '"', "'"):
+                    return match.group(0)
+                return '`' + _col + '`'
+
+            sql = pattern2.sub(_safe_replace, sql)
+
+        return sql
+
+    @staticmethod
+    def _postprocess_sql_for_sqlite(sql: str) -> str:
+        """后处理：将 LLM 输出中残留的 MySQL 函数自动转换为 SQLite 等价写法。"""
+        for pattern, replacement in _MYSQL_TO_SQLITE_PATTERNS:
+            sql = pattern.sub(replacement, sql)
+        return sql
 
     @staticmethod
     async def generate_sql(
@@ -37,6 +133,9 @@ class ExecutionDrivenNL2SQL:
         Returns:
             生成的 SQL 字符串，失败返回 None
         """
+        # 从 M_schema_str 中提取数据库类型，用于动态适配提示词
+        db_type = ExecutionDrivenNL2SQL._extract_db_type(M_schema_str)
+
         # 构建额外上下文
         extra_context_parts = []
         if revision_plan:
@@ -48,8 +147,11 @@ class ExecutionDrivenNL2SQL:
         extra_context = "\n".join(extra_context_parts) if extra_context_parts else ""
         
         try:
-            # 加载 prompt 模板（传入 domain_knowledge 供 sql_generation.md 渲染）
-            template_vars = {"domain_knowledge": domain_knowledge or ""}
+            # 加载 prompt 模板，传入 db_type 和 domain_knowledge 供 Jinja2 渲染
+            template_vars = {
+                "domain_knowledge": domain_knowledge or "",
+                "db_type": db_type,
+            }
             system_prompt = apply_system_prompt_template("sql_generation", template_vars)
         
             user_prompt = f"""
@@ -74,6 +176,13 @@ class ExecutionDrivenNL2SQL:
             
             # 清理可能的 markdown 代码块标记
             sql = ExecutionDrivenNL2SQL._clean_sql_response(sql)
+
+            # 后处理：自动为含空格/特殊字符的列名加反引号（防止语法错误）
+            sql = ExecutionDrivenNL2SQL._quote_multiword_columns(sql, M_schema_str)
+
+            # 针对 SQLite，后处理残留的 MySQL 函数调用
+            if db_type == "sqlite":
+                sql = ExecutionDrivenNL2SQL._postprocess_sql_for_sqlite(sql)
             
             return sql, usage
         except Exception as e:

@@ -71,7 +71,7 @@ class NL2SQLResult(BaseModel):
         nl2sql结果
     """
     success: bool = Field(description="nl2sql是否成功")
-    sql: Optional[str] = Field(default=None, description="nl2sql生成的SQL")
+    sql: List[str] = Field(default_factory=list, description="nl2sql生成的SQL列表（多轮修订时按顺序）")
     tool_call_history: Optional[List[Dict[str, Any]]] = Field(default=None, description="工具调用历史")
     tool_call_count: Dict[str, int] = Field(default_factory=dict, description="工具调用次数")
     usage: Usage = Field(default_factory=Usage)

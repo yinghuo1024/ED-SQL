@@ -31,4 +31,5 @@ dependencies = [
     "uvicorn>=0.38.0",
     "sqlmodel>=0.0.31",
     "pyjwt>=2.10.0",
+    "func-timeout>=4.3.5",
 ]
