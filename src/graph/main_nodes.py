@@ -67,7 +67,7 @@ def _build_sql_summary(state: Dict[str, Any]) -> str:
         parts.append("\n【执行结果】：")
         if er.success:
             parts.append("执行成功")
-            parts.append("rows=" + str(len(er.data)))
+            parts.append("rows=" + str(len(er.data) if er.data is not None else 0))
             if er.data:
                 parts.append("preview=" + str(format_data_preview(er.data, max_rows=3)))
         else:
