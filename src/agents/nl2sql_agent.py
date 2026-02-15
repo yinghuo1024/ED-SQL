@@ -76,19 +76,8 @@ class Nl2SqlAgent(GraphStreaming):
 
         if return_state_only:
             return self._state_to_serializable(state)
-
-        generated_sql_list = state.get("generated_sql") or []
-        sql_execution_result_list = state.get("sql_execution_result") or []
-        last_execution_result = sql_execution_result_list[-1] if sql_execution_result_list else None
-        return NL2SQLResult(
-            success=state.get("success", False),
-            sql=generated_sql_list,
-            execution_result=last_execution_result,
-            tool_call_history=state.get("tool_call_history", []),
-            tool_call_count=state.get("tool_call_count", {}),
-            usage=state.get("usage", Usage()),
-            error=state.get("error", ""),
-        )
+            
+        return state
 
     async def stream(
         self,

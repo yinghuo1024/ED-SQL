@@ -32,4 +32,5 @@ dependencies = [
     "sqlmodel>=0.0.31",
     "pyjwt>=2.10.0",
     "func-timeout>=4.3.5",
+    "sqlglot>=28.10.1",
 ]

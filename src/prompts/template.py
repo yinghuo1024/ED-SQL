@@ -1,10 +1,13 @@
 import dataclasses
 import os
 from datetime import datetime
-from typing import Any
+from pathlib import Path
+from typing import Any, Optional
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from langchain.agents import AgentState
+
+from src.core.loader import load_yaml_config
 
 # 初始化 Jinja2 环境
 env = Environment(
@@ -14,13 +17,52 @@ env = Environment(
     lstrip_blocks=True,
 )
 
+_PROMPT_LANG_CACHE: Optional[str] = None
+
+
+def get_prompt_lang() -> str:
+    """Return prompt language: 'zh' (Chinese) or 'en' (English). Reads from env PROMPT_LANG then conf.yaml."""
+    global _PROMPT_LANG_CACHE
+    if _PROMPT_LANG_CACHE is not None:
+        return _PROMPT_LANG_CACHE
+    lang = os.environ.get("PROMPT_LANG", "").strip().lower()
+    if not lang:
+        try:
+            conf_path = Path(__file__).resolve().parent.parent.parent / "conf.yaml"
+            conf = load_yaml_config(str(conf_path))
+            lang = (conf.get("PROMPT_LANG") or "zh")
+            if isinstance(lang, str):
+                lang = lang.strip().lower()
+            else:
+                lang = "zh"
+        except Exception:
+            lang = "zh"
+    if lang not in ("zh", "en"):
+        lang = "zh"
+    _PROMPT_LANG_CACHE = lang
+    return _PROMPT_LANG_CACHE
+
+
+def _template_name(prompt_name: str) -> str:
+    """Return template filename: when lang is 'en' use {name}_en.md, else {name}.md. Fallback to .md if _en missing."""
+    lang = get_prompt_lang()
+    if lang == "en":
+        templates_dir = Path(__file__).resolve().parent
+        en_path = templates_dir / f"{prompt_name}_en.md"
+        if en_path.exists():
+            return f"{prompt_name}_en.md"
+    return f"{prompt_name}.md"
+
+
 def get_prompt_template(prompt_name: str) -> str:
     """获取 prompt 模板的原始内容"""
     try:
-        template = env.get_template(f"{prompt_name}.md")
+        name = _template_name(prompt_name)
+        template = env.get_template(name)
         return template.render()
     except Exception as e:
         raise ValueError(f"Error loading template {prompt_name}: {e}")
+
 
 def apply_system_prompt_template(
     prompt_name: str, state: Any = None
@@ -34,8 +76,9 @@ def apply_system_prompt_template(
     }
 
     try:
-        template = env.get_template(f"{prompt_name}.md")
-        
+        name = _template_name(prompt_name)
+        template = env.get_template(name)
+
         system_prompt = template.render(**state_vars)
         return system_prompt
     except Exception as e:
@@ -66,8 +109,9 @@ def apply_prompt_template(
         state_vars.update(dataclasses.asdict(configurable))
 
     try:
-        template = env.get_template(f"{prompt_name}.md")
-        
+        name = _template_name(prompt_name)
+        template = env.get_template(name)
+
         system_prompt = template.render(**state_vars)
         return [{"role": "system", "content": system_prompt}]
     except Exception as e:

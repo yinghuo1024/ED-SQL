@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Set, Tuple
 from src.core.llms import get_llm_by_type
 from src.core.database.schema_extractor import SchemaExtractor
 from src.core.database.sql_execute import SQLExecutor
-from src.prompts.template import apply_system_prompt_template
+from src.prompts.template import apply_system_prompt_template, get_prompt_lang
 from src.graph.state import RewriteAndTokeizeResult, NL2SQLState, Usage
 from src.service.datasource_service import DataSourceService
 from src.service.schema_retrieval_service import SchemaRetrievalService
@@ -34,14 +34,15 @@ class QueryCentricAndEviGuidedSchemaLinking():
     def __init__(self, datasource_id: int | None = None):
         self.datasource_id = datasource_id
         self.retrieval_service = SchemaRetrievalService()
-        self.dense_top_k = 20
-        self.sparse_top_k = 10
+        # 适当增大 Top-K 以提升召回（评估显示约 35% gold 列漏召，与截断过严有关）
+        self.dense_top_k = 50
+        self.sparse_top_k = 100
         self.weight_dict = {
             "dense": 0.5,
             "sparse": 0.5,
             "key": 0.9,
             "condition": 0.5,
-            "auxiliary": 0.2,
+            "auxiliary": 0.35,  # 从 0.2 提高到 0.35，避免有用词被标为 auxiliary 时贡献过小
         }
 
     async def query_rewriting_and_tokenize(self, query: str) -> Tuple[RewriteAndTokeizeResult, Usage]:
@@ -65,35 +66,70 @@ class QueryCentricAndEviGuidedSchemaLinking():
         response, usage = await ainvoke_llm_with_usage(structured_llm, messages)
         return response, usage
 
-    async def dense_semantic_retrieval(self, rewritten_query: str) -> List[Dict]:
+    async def dense_semantic_retrieval(
+        self,
+        rewritten_query: str,
+        original_query: str | None = None,
+        domain_knowledge: str | None = None,
+    ) -> List[Dict]:
         """
-            稠密检索
-            - 根据重写后的查询进行稠密检索
+        稠密检索。
+        - 使用重写后的查询进行稠密检索；若同时传入 original_query，则对原问也检索一版并合并去重，
+          避免重写丢失与列名对应的表述导致漏召。
+        - 若提供 domain_knowledge，则一并作为检索 query 进行稠密检索并合并，以召回与领域相关的表/列。
         """
-        if not rewritten_query or not rewritten_query.strip():
-            return []
-        
-        candidates = self.retrieval_service.search_schema_from_dense(
-            datasource_id=self.datasource_id, 
-            query=rewritten_query, 
-            limit=self.dense_top_k
-        )
-        return candidates
+        seen_ids: Set[str] = set()
+        merged: List[Dict] = []
 
-    async def sparse_evidence_matching(self, tokens: List[str]) -> Dict[str, List[Dict[str, Any]]]:
-        """基于分词在 schema 中做稀疏检索，返回 token -> 候选列表 的映射。"""
-        if not tokens:
-            return {}
+        def add_candidates(query: str) -> None:
+            if not query or not query.strip():
+                return
+            candidates = self.retrieval_service.search_schema_from_dense(
+                datasource_id=self.datasource_id,
+                query=query,
+                limit=self.dense_top_k,
+            )
+            for c in candidates:
+                cid = c.get("id")
+                if cid and cid not in seen_ids:
+                    seen_ids.add(cid)
+                    merged.append(c)
 
+        add_candidates(rewritten_query)
+        if original_query and original_query.strip() and original_query != rewritten_query:
+            add_candidates(original_query)
+        if domain_knowledge and domain_knowledge.strip():
+            add_candidates(domain_knowledge)
+        return merged
+
+    async def sparse_evidence_matching(
+        self,
+        tokens: List[str],
+        domain_knowledge: str | None = None,
+    ) -> Dict[str, List[Dict[str, Any]]]:
+        """
+        基于分词在 schema 中做稀疏检索，返回 token -> 候选列表 的映射。
+        若提供 domain_knowledge，则一并作为检索 query 进行稀疏检索并合并（按 auxiliary 权重参与融合）。
+        """
         sparse_candidates: Dict[str, List[Dict[str, Any]]] = {}
-        for token in tokens:
+
+        for token in tokens or []:
             candidates = self.retrieval_service.search_schema_from_sparse(
-                datasource_id=self.datasource_id, 
-                query=token, 
-                limit=self.sparse_top_k
+                datasource_id=self.datasource_id,
+                query=token,
+                limit=self.sparse_top_k,
             )
             sparse_candidates[token] = candidates
-        
+
+        if domain_knowledge and domain_knowledge.strip():
+            domain_candidates = self.retrieval_service.search_schema_from_sparse(
+                datasource_id=self.datasource_id,
+                query=domain_knowledge.strip(),
+                limit=self.sparse_top_k,
+            )
+            # 使用特殊 key，在 role_aware 中会按 auxiliary 权重参与 scoring
+            sparse_candidates["__domain_knowledge__"] = domain_candidates
+
         return sparse_candidates
 
     def role_aware_hybrid_scoring_and_ranking(
@@ -385,13 +421,24 @@ class QueryCentricAndEviGuidedSchemaLinking():
         query = state.get("retrieve_query", [])[-1]
         if not query or not query.strip():
             return state
+
+        # 仅在初始模式链接时使用 domain_knowledge；planner 调用 schema_linker_tool 时不使用
+        use_domain_knowledge = state.get("use_domain_knowledge_in_retrieval", False)
+        domain_knowledge = (state.get("domain_knowledge") or "").strip() if use_domain_knowledge else None
         
         result, usage = await self.query_rewriting_and_tokenize(query)
         state["usage"] = update_usage_in_state(state, usage)
 
-        dense_candidates = await self.dense_semantic_retrieval(result.rewritten_query)
+        dense_candidates = await self.dense_semantic_retrieval(
+            result.rewritten_query,
+            original_query=query,
+            domain_knowledge=domain_knowledge or None,
+        )
         token_texts = [t.text for t in result.tokens]
-        sparse_candidates = await self.sparse_evidence_matching(token_texts)
+        sparse_candidates = await self.sparse_evidence_matching(
+            token_texts,
+            domain_knowledge=domain_knowledge or None,
+        )
         reranked_candidates = self.role_aware_hybrid_scoring_and_ranking(
             result.tokens, dense_candidates, sparse_candidates
         )
@@ -429,5 +476,6 @@ class QueryCentricAndEviGuidedSchemaLinking():
             datasource.description,
             datasource.type,
             table_relationships=table_relationships if table_relationships else None,
+            lang=get_prompt_lang(),
         )
         return state

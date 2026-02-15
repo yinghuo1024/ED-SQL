@@ -19,7 +19,7 @@ from typing import Any, Dict, List, Tuple
 from src.core.llms import get_llm_by_type
 from src.core.embedding import get_embedding_model
 from src.core.rerank import get_rerank_model
-from src.prompts.template import apply_system_prompt_template
+from src.prompts.template import apply_system_prompt_template, get_prompt_lang
 from src.graph.state import Token, Tokens, NL2SQLState
 from src.service.datasource_service import DataSourceService
 from src.service.schema_retrieval_service import SchemaRetrievalService
@@ -443,6 +443,6 @@ class TokenExploratorySchemaLinking():
         # 先将候选转换为 M-Schema 格式，再转换为提示词字符串
         m_schema = MSchema.convert_to_m_schema(new_schema_candidates)
         state["M_schema_str"] = MSchema.convert_m_schema_to_prompt(
-            m_schema, datasource.database_name, datasource.description, datasource.type
+            m_schema, datasource.database_name, datasource.description, datasource.type, lang=get_prompt_lang()
         )
         return state

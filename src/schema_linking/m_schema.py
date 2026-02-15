@@ -111,45 +111,45 @@ class MSchema:
         
         return result_dict
 
-    # 各数据库方言的 SQL 约束说明（用于引导生成兼容 SQL）
+    # SQL dialect hints for generating compatible SQL
     _DB_TYPE_SQL_HINTS: Dict[str, str] = {
         "sqlite": (
-            "仅使用 SQLite 支持的函数与语法，严禁使用 MySQL/PostgreSQL 专有函数。\n"
-            "【日期时间】SQLite 无内置日期类型，日期通常以 TEXT 存储（如 '2023-10-15'）：\n"
-            "  - 禁用 NOW() → 改用 datetime('now') 或 date('now')\n"
-            "  - 禁用 CURDATE() → 改用 date('now')\n"
-            "  - 禁用 YEAR(col) → 改用 CAST(strftime('%Y', col) AS INTEGER)\n"
-            "  - 禁用 MONTH(col) → 改用 CAST(strftime('%m', col) AS INTEGER)\n"
-            "  - 禁用 DAY(col) → 改用 CAST(strftime('%d', col) AS INTEGER)\n"
-            "  - 禁用 DATE_SUB(d, INTERVAL n DAY) → 改用 date(d, '-n days')\n"
-            "  - 禁用 DATE_ADD(d, INTERVAL n DAY) → 改用 date(d, '+n days')\n"
-            "  - 禁用 DATEDIFF(a, b) → 改用 CAST(julianday(a) - julianday(b) AS INTEGER)\n"
-            "  - 禁用 DATE_FORMAT(d, fmt) → 改用 strftime(fmt, d)\n"
-            "  - 日期比较直接用字符串比较即可（如 col >= '2023-01-01'）\n"
-            "【字符串】\n"
-            "  - 拼接用 || 运算符（如 col1 || ' ' || col2），禁用 CONCAT()\n"
-            "  - 禁用 LPAD/RPAD → 改用 SUBSTR('000000000' || col, -n)\n"
-            "  - 禁用 RIGHT(s, n) → 改用 SUBSTR(s, -n)\n"
-            "  - 禁用 LEFT(s, n) → 改用 SUBSTR(s, 1, n)\n"
-            "  - 禁用 LOCATE(sub, s) → 改用 INSTR(s, sub)\n"
-            "  - LIKE 在 SQLite 中默认对 ASCII 不区分大小写\n"
-            "【类型转换】\n"
-            "  - 禁用 CAST(x AS SIGNED/UNSIGNED) → 改用 CAST(x AS INTEGER)\n"
-            "  - 禁用 CAST(x AS DECIMAL/FLOAT/DOUBLE) → 改用 CAST(x AS REAL)\n"
-            "  - 禁用 CONVERT() → 改用 CAST(x AS type)，type 仅支持 INTEGER/REAL/TEXT/BLOB/NUMERIC\n"
-            "【空值与条件】\n"
-            "  - IFNULL(x, default) 和 COALESCE(x, default) 在 SQLite 中都可用\n"
-            "  - 禁用 IF(cond, t, f) → 改用 IIF(cond, t, f) 或 CASE WHEN cond THEN t ELSE f END\n"
-            "【数学】\n"
-            "  - 禁用 MOD(a, b) → 改用 a % b\n"
-            "  - 禁用 CEILING/CEIL/FLOOR → 改用 CAST + CASE 或 ROUND\n"
-            "  - 禁用 POWER(x, y) → SQLite 标准不支持，需避免\n"
-            "【其他】\n"
-            "  - GROUP_CONCAT 可用，但不支持 ORDER BY 子句\n"
-            "  - LIMIT 语法：LIMIT n 或 LIMIT n OFFSET m 或 LIMIT offset, n（如 LIMIT 6, 1 表示跳过前6条取1条）\n"
-            "  - 标识符引用：使用双引号或反引号\n"
-            "  - 不支持窗口函数中的 ROWS BETWEEN（SQLite 3.25+ 部分支持窗口函数）\n"
-            "  - 整数除法会截断：需要得到小数时对分子或分母使用 CAST(x AS REAL)，例如比例、百分比"
+            "Use only SQLite-supported functions and syntax; do not use MySQL/PostgreSQL-specific functions.\n"
+            "[Date/Time] SQLite has no built-in date type; dates are usually stored as TEXT (e.g. '2023-10-15'):\n"
+            "  - Do not use NOW() → use datetime('now') or date('now')\n"
+            "  - Do not use CURDATE() → use date('now')\n"
+            "  - Do not use YEAR(col) → use CAST(strftime('%Y', col) AS INTEGER)\n"
+            "  - Do not use MONTH(col) → use CAST(strftime('%m', col) AS INTEGER)\n"
+            "  - Do not use DAY(col) → use CAST(strftime('%d', col) AS INTEGER)\n"
+            "  - Do not use DATE_SUB(d, INTERVAL n DAY) → use date(d, '-n days')\n"
+            "  - Do not use DATE_ADD(d, INTERVAL n DAY) → use date(d, '+n days')\n"
+            "  - Do not use DATEDIFF(a, b) → use CAST(julianday(a) - julianday(b) AS INTEGER)\n"
+            "  - Do not use DATE_FORMAT(d, fmt) → use strftime(fmt, d)\n"
+            "  - Date comparison: use string comparison (e.g. col >= '2023-01-01')\n"
+            "[Strings]\n"
+            "  - Use || for concatenation (e.g. col1 || ' ' || col2); do not use CONCAT()\n"
+            "  - Do not use LPAD/RPAD → use SUBSTR('000000000' || col, -n)\n"
+            "  - Do not use RIGHT(s, n) → use SUBSTR(s, -n)\n"
+            "  - Do not use LEFT(s, n) → use SUBSTR(s, 1, n)\n"
+            "  - Do not use LOCATE(sub, s) → use INSTR(s, sub)\n"
+            "  - LIKE is case-insensitive for ASCII in SQLite by default\n"
+            "[Type conversion]\n"
+            "  - Do not use CAST(x AS SIGNED/UNSIGNED) → use CAST(x AS INTEGER)\n"
+            "  - Do not use CAST(x AS DECIMAL/FLOAT/DOUBLE) → use CAST(x AS REAL)\n"
+            "  - Do not use CONVERT() → use CAST(x AS type); type only: INTEGER/REAL/TEXT/BLOB/NUMERIC\n"
+            "[Nulls and conditionals]\n"
+            "  - IFNULL(x, default) and COALESCE(x, default) are both available in SQLite\n"
+            "  - Do not use IF(cond, t, f) → use IIF(cond, t, f) or CASE WHEN cond THEN t ELSE f END\n"
+            "[Math]\n"
+            "  - Do not use MOD(a, b) → use a % b\n"
+            "  - Do not use CEILING/CEIL/FLOOR → use CAST + CASE or ROUND\n"
+            "  - Do not use POWER(x, y) → not supported in standard SQLite, avoid\n"
+            "[Other]\n"
+            "  - GROUP_CONCAT is available but does not support ORDER BY in the aggregate\n"
+            "  - LIMIT syntax: LIMIT n or LIMIT n OFFSET m or LIMIT offset, n (e.g. LIMIT 6, 1 = skip 6 then take 1)\n"
+            "  - Identifier quoting: use double quotes or backticks\n"
+            "  - Window functions: ROWS BETWEEN not supported (SQLite 3.25+ has partial window support)\n"
+            "  - Integer division truncates; for fractional results use CAST(x AS REAL) on numerator or denominator (e.g. ratios, percentages)"
         ),
         "mysql": "",
         "postgresql": "",
@@ -162,6 +162,7 @@ class MSchema:
         database_description: str,
         database_type: Optional[str] = None,
         table_relationships: Optional[List[Dict[str, str]]] = None,
+        lang: str = "zh",
     ) -> str:
         """
         将 M-Schema 格式转换为提示词格式
@@ -171,81 +172,77 @@ class MSchema:
             database_name: 数据库名
             database_description: 数据库描述
             database_type: 数据库类型（如 sqlite、mysql、postgresql），用于生成方言兼容的 SQL
-            table_relationships: 表间主键/外键关联，每项为 left_table, left_column, right_table, right_column，
-                用于多表 JOIN 时明确 ON 条件，避免用名称/编号等业务字段错误连接
+            table_relationships: 表间主键/外键关联
+            lang: 提示词语言 "zh"（中文标签）或 "en"（英文标签）
 
         Returns:
             str: M-Schema 提示词格式
-            示例：
-                【DB_ID】financial_asset_management
-                【DB_DESCRIPTION】财务资产管理数据库
-                【DB_TYPE】sqlite
-                【Schema】
-                 # Table：table_name，table_name_cn，table_comment
-                 [
-                    (column_name:type, column_name_cn, column_comment, Examples: [])
-                 ]
-                【表关系】...
         """
+        is_en = (lang or "zh").strip().lower() == "en"
+        if is_en:
+            tag_db_id, tag_db_desc, tag_db_type = "[DB_ID]", "[DB_DESCRIPTION]", "[DB_TYPE]"
+            tag_sql_constraints, tag_schema = "[SQL Constraints]", "[Schema]"
+            tag_table, tag_rels = " # Table:", "[Table Relationships]"
+            msg_no_tables = "No related table structure information found."
+        else:
+            tag_db_id, tag_db_desc, tag_db_type = "【DB_ID】", "【DB_DESCRIPTION】", "【DB_TYPE】"
+            tag_sql_constraints, tag_schema = "【SQL Constraints】", "【Schema】"
+            tag_table, tag_rels = " # Table：", "【Table Relationships】"
+            msg_no_tables = "No related table structure information found."
+
         if not m_schema:
-            head = f"【DB_ID】{database_name}\n【DB_DESCRIPTION】{database_description or ''}\n"
+            head = f"{tag_db_id}{database_name}\n{tag_db_desc}{database_description or ''}\n"
             if database_type:
-                head += f"【DB_TYPE】{database_type}\n"
+                head += f"{tag_db_type}{database_type}\n"
                 hint = MSchema._DB_TYPE_SQL_HINTS.get(database_type.lower().strip())
                 if hint:
-                    head += f"【SQL约束】{hint}\n"
-            head += "【Schema】\n未找到相关的表结构信息。"
+                    head += f"{tag_sql_constraints}{hint}\n"
+            head += f"{tag_schema}\n{msg_no_tables}"
             return head
 
         prompt_parts = []
-        prompt_parts.append(f"【DB_ID】{database_name}")
-        prompt_parts.append(f"【DB_DESCRIPTION】{database_description or ''}")
+        prompt_parts.append(f"{tag_db_id}{database_name}")
+        prompt_parts.append(f"{tag_db_desc}{database_description or ''}")
         if database_type:
-            prompt_parts.append(f"【DB_TYPE】{database_type}")
+            prompt_parts.append(f"{tag_db_type}{database_type}")
             hint = MSchema._DB_TYPE_SQL_HINTS.get(database_type.lower().strip())
             if hint:
-                prompt_parts.append(f"【SQL约束】{hint}")
-        prompt_parts.append("【Schema】")
-        
+                prompt_parts.append(f"{tag_sql_constraints}{hint}")
+        prompt_parts.append(tag_schema)
+
         for table_name, table_info in m_schema.items():
             table_name_cn = table_info.get("table_name_cn", "")
             table_comment = table_info.get("table_comment", "")
             columns = table_info.get("columns", {})
-            
-            # 构建表头： # Table：table_name，table_name_cn，table_comment
+
             table_header_parts = [table_name]
             if table_name_cn:
                 table_header_parts.append(table_name_cn)
             if table_comment:
                 table_header_parts.append(table_comment)
-            
-            table_header = f" # Table：{', '.join(table_header_parts)}"
+
+            table_header = f"{tag_table}{', '.join(table_header_parts)}"
             prompt_parts.append(table_header)
-            
-            # 构建列信息
+
             if columns:
                 prompt_parts.append(" [")
-                # 按分数排序列（分数高的在前）
                 sorted_columns = sorted(
                     columns.items(),
                     key=lambda x: x[1].get("score", 0.0),
                     reverse=True
                 )
-                
                 for col_name, col_info in sorted_columns:
                     col_name_cn = col_info.get("column_name_cn", "")
                     col_comment = col_info.get("column_comment", "")
                     samples = col_info.get("samples", [])
                     is_pk = col_info.get("is_primary_key", False)
                     is_fk = col_info.get("is_foreign_key", False)
-                    # 主键/外键标注
                     role_tags = []
                     if is_pk:
-                        role_tags.append("主键")
+                        role_tags.append("Primary Key")
                     if is_fk:
-                        role_tags.append("外键")
+                        role_tags.append("Foreign Key")
                     role_tag = " ".join(role_tags)
-                    # 格式：(column_name, 主键/外键?, column_name_cn, column_comment, Examples: [...])
                     col_parts = [col_name]
                     if role_tag:
                         col_parts.append(role_tag)
@@ -253,26 +250,23 @@ class MSchema:
                         col_parts.append(col_name_cn)
                     if col_comment:
                         col_parts.append(col_comment)
-                    
-                    # 添加样本值（最多展示 5 个），帮助 LLM 理解数据格式和取值
                     if samples:
                         display_samples = samples[:5] if isinstance(samples, list) else [samples]
                         samples_str = ", ".join(repr(s) for s in display_samples)
                         col_parts.append(f"Examples: [{samples_str}]")
-                    
                     col_line = f"    ({', '.join(col_parts)})"
                     prompt_parts.append(col_line)
-                
                 prompt_parts.append(" ]")
             else:
                 prompt_parts.append(" []")
-            
-            prompt_parts.append("")  # 空行分隔表
+            prompt_parts.append("")
 
-        # 检索到多个表时，在 M_schema_str 最后补充表的连接关系 "t1.c1=t2.c2"
         num_tables = len(m_schema)
         if num_tables >= 2 and table_relationships:
-            prompt_parts.append("【表关系】多表 JOIN 时请严格使用以下关联列书写 ON 条件，勿用「名称」「编号」等业务字段（如 School 名、CharterNum、School Name）连接，否则易产生错误或重复行。")
+            prompt_parts.append(
+                f"{tag_rels} When multiple tables are joined, use the following columns for ON conditions; "
+                "do not join on business fields (e.g. School Name, CharterNum) or errors/duplicate rows may occur."
+            )
             for rel in table_relationships:
                 left_t = rel.get("left_table", "")
                 left_c = rel.get("left_column", "")

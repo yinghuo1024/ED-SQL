@@ -130,11 +130,12 @@ async def coordinator(
         # 目前不做额外交互式澄清：保留扩展点（如需要可加 clarification 子图）
         pass
  
-    # 2. 构建初始 schema
+    # 2. 构建初始 schema（仅在初始构建时使用 domain_knowledge 参与检索）
     sub_state = dict(state)
     existing_queries = sub_state.get("retrieve_query", []) or []
     sub_state["retrieve_query"] = existing_queries + [initial_query]
-    
+    sub_state["use_domain_knowledge_in_retrieval"] = True
+
     result = await schema_linker_graph.ainvoke(sub_state, config)
     
     schema_candidates = result.get("schema_candidates", [])
@@ -307,6 +308,7 @@ async def execute_tools_node(
                 if "query" in tool_args:
                     existing_queries = sub_state.get("retrieve_query", []) or []
                     sub_state["retrieve_query"] = existing_queries + [tool_args["query"]]
+                sub_state["use_domain_knowledge_in_retrieval"] = False  # planner 调用时不使用 domain_knowledge
 
                 result = await schema_linker_graph.ainvoke(sub_state, config)
                 
