@@ -47,6 +47,10 @@
             登录
           </el-button>
         </el-form-item>
+        <div class="register-tip">
+          <span>还没有账号？</span>
+          <router-link to="/register" class="register-link">立即注册</router-link>
+        </div>
         <p v-if="errorMsg" class="error-msg">{{ errorMsg }}</p>
       </el-form>
     </div>
@@ -157,6 +161,22 @@ onMounted(() => {
 
 .login-btn {
   width: 100%;
+}
+
+.register-tip {
+  text-align: center;
+  font-size: 14px;
+  color: var(--text-muted);
+  margin-top: -8px;
+  margin-bottom: 12px;
+  .register-link {
+    color: var(--brand);
+    text-decoration: none;
+    margin-left: 4px;
+    &:hover {
+      text-decoration: underline;
+    }
+  }
 }
 
 .error-msg {

@@ -21,6 +21,12 @@ export interface LoginRequest {
   password: string
 }
 
+export interface RegisterRequest {
+  username: string
+  password: string
+  email?: string
+}
+
 export interface LoginResponse {
   success: boolean
   data: UserInfo
@@ -57,6 +63,27 @@ export async function login(data: LoginRequest): Promise<LoginResponse> {
     body: JSON.stringify(data),
   })
   return handleResponse<LoginResponse>(res)
+}
+
+/**
+ * 注册（创建用户）
+ */
+export async function register(data: RegisterRequest): Promise<GeneralResponse<UserInfo>> {
+  const res = await fetch(API_BASE, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      username: data.username.trim(),
+      password: data.password,
+      ...(data.email?.trim() ? { email: data.email.trim() } : {}),
+    }),
+  })
+  const json = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    const msg = typeof json.detail === 'string' ? json.detail : json.message || `请求失败: ${res.status}`
+    throw new Error(msg)
+  }
+  return json as GeneralResponse<UserInfo>
 }
 
 /**

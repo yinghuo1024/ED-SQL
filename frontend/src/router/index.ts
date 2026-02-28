@@ -12,6 +12,12 @@ const router = createRouter({
       meta: { public: true },
     },
     {
+      path: '/register',
+      name: 'Register',
+      component: () => import('@/views/Register/index.vue'),
+      meta: { public: true },
+    },
+    {
       path: '/',
       redirect: '/home',
     },

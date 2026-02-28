@@ -24,6 +24,8 @@ from src.server.schema import router as schema_router
 from src.server.memory import router as memory_router
 from src.server.user import router as user_router
 
+from src.server.car_experiment import router as car_experiment_router
+
 
 logger = logging.getLogger(__name__)
 
@@ -116,3 +118,5 @@ app.include_router(samples_router)
 app.include_router(schema_router)
 app.include_router(memory_router)
 app.include_router(user_router)
+
+app.include_router(car_experiment_router)

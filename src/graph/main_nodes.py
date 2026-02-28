@@ -1,12 +1,13 @@
 import logging
-from typing import Dict, Any
+import re
+from typing import Dict, Any, List
 
 from langgraph.config import get_stream_writer
 from langchain_core.messages import AIMessage, ToolMessage, SystemMessage, HumanMessage
 from langchain_core.runnables import RunnableConfig
 
 from src.core.llms import get_llm_by_type
-from src.prompts.template import apply_system_prompt_template
+from src.prompts.template import apply_system_prompt_template, get_prompt_lang
 from src.utils.data_formatter import format_data_preview
 
 from .state import NL2SQLState
@@ -23,6 +24,7 @@ from ..utils import (
     ainvoke_llm_with_usage,
     get_usage_from_state,
     update_usage_in_state,
+    usage_for_query_and_schema,
 )
 
 logger = logging.getLogger(__name__)
@@ -76,10 +78,161 @@ def _build_sql_summary(state: Dict[str, Any]) -> str:
 
     return "\n".join(parts)
 
+
+def _extract_identifiers_from_error(error: str) -> List[str]:
+    """
+    从执行错误信息中提取可能缺失的表名/列名，供 planner 作为 schema_linker_tool 的 query 建议。
+    支持 SQLite / MySQL 等常见报错格式。
+    """
+    if not error or not isinstance(error, str):
+        return []
+    out = []
+    # SQLite: "no such column: xxx", "no such table: xxx"
+    for pattern in [
+        r"no such column:\s*[`\"]?(\w+)[`\"]?",
+        r"no such table:\s*[`\"]?(\w+)[`\"]?",
+        r"(?:unknown column|column)\s+[`\"]?(\w+)[`\"]?\s+(?:does not exist|not found)",
+        r"table\s+[`\"]?(\w+)[`\"]?\s+(?:does not exist|not found|unknown)",
+        r"Unknown column\s+[`\"]?(\w+)[`\"]?\s+in",
+    ]:
+        for m in re.finditer(pattern, error, re.IGNORECASE):
+            name = (m.group(1) or "").strip()
+            if name and name not in out:
+                out.append(name)
+    return out
+
+
+def _build_retrieval_hints(state: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    根据当前执行结果与用户问题，生成「何时检索」与「建议检索 query」的提示，
+    注入到 planner 的 prompt，帮助节点明确何时进行探索性模式链接以及应传入哪些 query。
+    返回 retrieval_trigger_hint (str)、suggested_retrieval_queries (list)。
+    """
+    retrieval_trigger_hint = ""
+    suggested_retrieval_queries: List[str] = []
+    lang = get_prompt_lang()
+    query = (state.get("query") or "").strip()
+    sql_execution_result = state.get("sql_execution_result") or []
+
+    # 1. 执行失败且 error 提示表/列不存在 → 明确触发探索，并从 error 提取建议 query
+    if sql_execution_result:
+        er = sql_execution_result[-1]
+        if not getattr(er, "success", True) and getattr(er, "error", None):
+            err_text = str(er.error).lower()
+            if any(k in err_text for k in ("no such table", "no such column", "unknown column", "table does not exist", "column does not exist", "表", "列")):
+                if lang == "en":
+                    retrieval_trigger_hint = (
+                        "Execution failed and the error indicates a missing table or column. "
+                        "You must perform exploratory schema linking: call schema_linker_tool at least 2–3 times with different queries (see Exploration protocol)."
+                    )
+                else:
+                    retrieval_trigger_hint = (
+                        "当前执行失败，且 error 提示缺少表或列。"
+                        "你必须进行探索性模式链接：至少 2～3 次调用 schema_linker_tool，且每次 query 不同角度（见 3.1 节）。"
+                    )
+                from_error = _extract_identifiers_from_error(str(er.error))
+                suggested_retrieval_queries = list(from_error)
+                if query and query not in suggested_retrieval_queries:
+                    suggested_retrieval_queries.append(query)
+                # 若从 error 未提取到，至少保留用户问题
+                if not suggested_retrieval_queries and query:
+                    suggested_retrieval_queries = [query]
+
+    # 不在「执行成功且有数据」时注入探索提示，避免模型对已符合意图的结果仍多次探索、引入噪声降低 SQL 效果。
+    # 仅在「执行失败且 error 明确表/列不存在」时给出 retrieval_trigger_hint 与 suggested_retrieval_queries。
+
+    return {
+        "retrieval_trigger_hint": retrieval_trigger_hint,
+        "suggested_retrieval_queries": suggested_retrieval_queries,
+    }
+
+
+def _build_intent_result_context(state: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    构建「用户意图 vs 当前结果」的上下文摘要，帮助模型判断是否符合用户意图，
+    并在不符合时明确差距、检索方向与优化方向。
+    返回 intent_result_context (str)、current_result_columns (list，用于模板可选展示)。
+    """
+    lang = get_prompt_lang()
+    query = (state.get("query") or "").strip()
+    schema_candidates = state.get("schema_candidates") or []
+    sql_execution_result = state.get("sql_execution_result") or []
+    generated_sql = state.get("generated_sql") or []
+
+    parts = []
+    col_names: List[str] = []
+    if lang == "en":
+        parts.append("**User intent**: " + (query or "(no query)"))
+    else:
+        parts.append("**用户意图**：" + (query or "（无）"))
+
+    # 当前结果摘要
+    if not generated_sql:
+        if lang == "en":
+            parts.append("**Current result**: No SQL generated yet.")
+        else:
+            parts.append("**当前结果**：尚未生成 SQL。")
+    elif not sql_execution_result:
+        if lang == "en":
+            parts.append("**Current result**: SQL generated but not executed yet (see SQL/validation in section 2.3).")
+        else:
+            parts.append("**当前结果**：已生成 SQL 但尚未执行（详见 2.3 的 SQL/验证）。")
+    else:
+        er = sql_execution_result[-1]
+        if getattr(er, "success", False):
+            data = getattr(er, "data", None) or []
+            row_count = len(data)
+            col_names = list(data[0].keys()) if data and isinstance(data[0], dict) else []
+            col_summary = ", ".join(col_names[:12]) if col_names else "(no columns)"
+            if len(col_names) > 12:
+                col_summary += ", ..."
+            if lang == "en":
+                parts.append("**Current result**: Execution succeeded. Returned columns: " + col_summary + "; rows=" + str(row_count))
+            else:
+                parts.append("**当前结果**：执行成功。返回列：" + col_summary + "；行数=" + str(row_count))
+            # 执行成功时强调：执行正确 ≠ 结果符合意图，给出逐项核对清单便于发现“结果与意图不符”
+            if lang == "en":
+                parts.append("**Check (execution OK ≠ result matches intent)**: ① Do returned columns cover what the user asked? ② If user wanted a list/names, is there a name column? ③ Aggregation: should it be summary but got detail (or vice versa)? ④ Filter (time/region) correct? ⑤ If user asked 'top N' or 'highest', is there ORDER BY + LIMIT? If any fails → call sql_generator_tool(instruction=concrete fix).")
+            else:
+                parts.append("**核对（执行成功 ≠ 结果符合意图）**：① 返回列是否覆盖用户问的维度？② 用户要名单/名称时是否有名称列？③ 应为聚合结果却返回明细（或反之）？④ 筛选条件（时间/地区等）是否一致？⑤ 问「前N」「最高」时是否有 ORDER BY 与 LIMIT？任一项不满足 → 调用 sql_generator_tool(instruction=具体修正说明)。")
+        else:
+            err_snippet = (getattr(er, "error", None) or "")
+            if len(str(err_snippet)) > 200:
+                err_snippet = str(err_snippet)[:200] + "..."
+            if lang == "en":
+                parts.append("**Current result**: Execution failed. error=" + str(err_snippet))
+            else:
+                parts.append("**当前结果**：执行失败。error=" + str(err_snippet))
+
+    # 当前已检索模式涉及的列（便于判断「已有 vs 缺失」）
+    current_cols = []
+    for c in schema_candidates:
+        if isinstance(c, dict):
+            t, col = c.get("table_name"), c.get("column_name")
+            if t and col:
+                current_cols.append(f"{t}.{col}")
+    if current_cols:
+        col_list_str = ", ".join(current_cols[:20]) if len(current_cols) <= 20 else ", ".join(current_cols[:20]) + ", ..."
+        if lang == "en":
+            parts.append("**Currently retrieved schema columns** (partial): " + col_list_str)
+        else:
+            parts.append("**当前已检索模式列**（部分）：" + col_list_str)
+
+    if lang == "en":
+        parts.append("**Your task**: (1) First judge whether the current result **already** satisfies user intent. If it does, do **not** call schema_linker_tool again (extra exploration adds noise and hurts SQL quality). (2) Only if the result clearly does not match (e.g. execution failed with table/column missing, or result clearly missing columns like list vs type), then state Gap, Retrieval direction, Optimization direction and call the appropriate tool(s).")
+    else:
+        parts.append("**请你**：(1) 先判断当前结果**是否已**满足用户意图。若已满足，**切勿再调用 schema_linker_tool**（多余探索会引入噪声、降低 SQL 生成效果）。 (2) 仅当结果**明确**不符合（如执行报错缺表/列，或结果明显缺字段如名单 vs 类型）时，再写出差距、检索方向、优化方向并调用相应工具。")
+
+    return {
+        "intent_result_context": "\n".join(parts),
+        "current_result_columns": col_names,
+    }
+
+
 def _get_stream_writer_safe():
     """
     安全地获取流写入器，如果获取失败返回 None。
-    
+
     Returns:
         流写入器对象或 None
     """
@@ -88,6 +241,7 @@ def _get_stream_writer_safe():
     except Exception as e:
         logger.warning("stream writer failed: %s", e)
         return None
+
 
 def _write_stream_content(content: str, role: str = "assistant"):
     """
@@ -221,8 +375,12 @@ async def planner(
     logger.debug(f"planner query=%r schema=%d exec=%d msgs=%d",
                 query, len(schema_candidates), len(sql_execution_result or []), len(messages))
     
+    # 注入「意图 vs 当前结果」上下文，以及「何时检索 / 建议 query」提示
+    intent_ctx = _build_intent_result_context(state)
+    hints = _build_retrieval_hints(state)
+    state_for_prompt = {**state, **intent_ctx, **hints}
     # 获取系统提示词
-    system_prompt = apply_system_prompt_template("planner", state)
+    system_prompt = apply_system_prompt_template("planner", state_for_prompt)
     
     # 获取 LLM 并绑定工具
     llm = get_llm_by_type("reasoning")
@@ -434,7 +592,20 @@ async def answer(
     last_result = sql_execution_result[-1]
     if not last_result.success:
         logger.warning("answer: sql_execution_result failed")
-        # 失败时直接把错误作为回答（避免图无输出）
+        # 优先复用 planner 的结论，避免仅返回底层 SQL 错误
+        messages = state.get("messages", []) or []
+        planner_content = None
+        if messages:
+            last_msg = messages[-1]
+            if isinstance(last_msg, AIMessage) and isinstance(last_msg.content, str):
+                text = last_msg.content.strip()
+                if text:
+                    planner_content = text
+
+        if planner_content:
+            return {"messages": [AIMessage(content=planner_content)], "success": False}
+
+        # 回退：若没有可用的 planner 结论，则直接把错误作为回答（避免图无输出）
         err = getattr(last_result, "error", None) or "SQL 执行失败"
         return {"messages": [AIMessage(content=f"查询执行失败：{err}")], "success": False}
 
@@ -473,7 +644,8 @@ async def answer(
         [SystemMessage(content=system_prompt), HumanMessage(content=user_content)],
     )
     logger.info(f"answer response={response}")
-    updated_usage = update_usage_in_state(state, usage)
+    # updated_usage = update_usage_in_state(state, usage)
+    updated_usage = usage_for_query_and_schema(query, state.get("M_schema_str", ""))
 
     return {
         "messages": [response], 

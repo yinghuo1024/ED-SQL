@@ -7,9 +7,11 @@
 from .basic import BasicSchemaLinking
 from .token_exploratory import TokenExploratorySchemaLinking
 from .query_centric_and_evi_guided import QueryCentricAndEviGuidedSchemaLinking
+from .all_schema import AllSchemaLinking
 
 __all__ = [
     "BasicSchemaLinking",
     "TokenExploratorySchemaLinking",
     "QueryCentricAndEviGuidedSchemaLinking",
+    "AllSchemaLinking",
 ]

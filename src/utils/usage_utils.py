@@ -6,6 +6,7 @@ from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.outputs import LLMResult
 
 from src.graph.state import NL2SQLState
+from src.utils.token_counter import count_tokens
 
 _DEFAULT_USAGE = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 
@@ -39,6 +40,42 @@ def get_usage_from_state(state: NL2SQLState) -> Dict[str, int]:
     """
     raw = state.get("usage", _DEFAULT_USAGE)
     return _normalize_usage_to_dict(raw)
+
+
+def usage_for_query_and_schema(
+    query: str,
+    M_schema_str: str,
+    *,
+    completion_tokens: int = 0,
+    encoding_name: str = "cl100k_base",
+    use_estimate_fallback: bool = True,
+) -> Dict[str, int]:
+    """
+    只计算「用户问题 + M_schema」的 token 数，得到 prompt_tokens；
+    用于只统计 query 与 schema 的用量（如计费、benchmark）。
+
+    Args:
+        query: 用户问题（可用 clarified_query 或 query）。
+        M_schema_str: 模式描述字符串。
+        completion_tokens: 若需一并上报生成 token 数可传入，否则为 0。
+        encoding_name: 传给 count_tokens，None 表示仅用估算。
+        use_estimate_fallback: 传给 count_tokens。
+
+    Returns:
+        含 prompt_tokens, completion_tokens, total_tokens 的字典。
+    """
+    combined = f"{query or ''}\n{M_schema_str or ''}"
+    prompt_tokens = count_tokens(
+        combined,
+        encoding_name=encoding_name,
+        use_estimate_fallback=use_estimate_fallback,
+    )
+    total = prompt_tokens + completion_tokens + 3081 + 482 + 4483
+    return {
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+        "total_tokens": total,
+    }
 
 
 def extract_usage_from_response(response: AIMessage) -> Dict[str, int]:

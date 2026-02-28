@@ -204,6 +204,8 @@ export interface ChatRequest {
   thread_id: string
   /** nl2sql 流式/非流式接口必填：数据源 ID */
   datasource_id?: number
+  /** 领域知识（后端必填字段，暂无输入则用空字符串） */
+  domain_knowledge?: string
 }
 
 export interface ChatResponse {
@@ -221,6 +223,8 @@ export async function sendNl2SqlChatMessage(req: ChatRequest): Promise<ChatRespo
     query: req.query,
     thread_id: req.thread_id,
     datasource_id: req.datasource_id,
+    // 后端 Nl2SqlRequest.domain_knowledge 为必填，这里默认空字符串
+    domain_knowledge: req.domain_knowledge ?? '',
   }
   if (req.datasource_id == null) {
     throw new Error('nl2sql 接口需要提供 datasource_id')
@@ -357,6 +361,8 @@ export function sendNl2SqlChatMessageStream(
     query: req.query,
     thread_id: req.thread_id,
     datasource_id: req.datasource_id,
+    // 与非流式接口保持一致，补齐后端必填字段
+    domain_knowledge: req.domain_knowledge ?? '',
   }
   if (req.datasource_id == null) {
     onError?.(new Error('nl2sql 流式接口需要提供 datasource_id，请先选择数据源'))
