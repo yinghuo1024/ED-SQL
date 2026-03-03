@@ -3,6 +3,7 @@
  */
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
+import type { ReasoningStepEvent } from '@/api/chat'
 
 export interface ChatMessage {
   id: string
@@ -10,7 +11,8 @@ export interface ChatMessage {
   content: string
   sql?: string
   timestamp: number
-  isCompleted?: boolean  // 消息是否已完成生成
+  isCompleted?: boolean
+  reasoningSteps?: ReasoningStepEvent[]
 }
 
 // 模式类型定义
@@ -122,7 +124,7 @@ export const useChatStore = defineStore('chat', () => {
    * items 按时间正序，角色为 user | assistant，create_time 转为 timestamp
    */
   function setMessagesFromHistory(
-    items: Array<{ role: string; content: string; create_time?: string }>
+    items: Array<{ role: string; content: string; create_time?: string; message_metadata?: Record<string, unknown> }>
   ) {
     messages.value = items.map((item, index) => ({
       id: `msg_hist_${index}_${Date.now()}`,
@@ -130,6 +132,7 @@ export const useChatStore = defineStore('chat', () => {
       content: item.content || '',
       timestamp: item.create_time ? new Date(item.create_time).getTime() : Date.now(),
       isCompleted: true,
+      reasoningSteps: (item.message_metadata?.reasoning_steps as ReasoningStepEvent[]) || [],
     }))
   }
   

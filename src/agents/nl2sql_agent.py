@@ -52,6 +52,7 @@ class Nl2SqlAgent(GraphStreaming):
         *,
         user_id: Optional[int] = None,
         return_state_only: bool = False,
+        enable_clarification: bool = True,
     ):
         workflow_input = {
             "messages": [
@@ -60,14 +61,15 @@ class Nl2SqlAgent(GraphStreaming):
                     "content": user_query,
                 }
             ],
-            "query": user_query,  # 使用正确的字段名，与 state 定义一致
+            "query": user_query,
             "domain_knowledge": domain_knowledge,
+            "enable_clarification": enable_clarification,
         }
 
         workflow_config = {
             "configurable": {
                 "thread_id": thread_id,
-                "datasource_id": datasource_id,  # 放在 configurable 中
+                "datasource_id": datasource_id,
             },
         }
 
@@ -87,6 +89,7 @@ class Nl2SqlAgent(GraphStreaming):
         datasource_id: int,
         *,
         user_id: Optional[int] = None,
+        enable_clarification: bool = True,
     ):
         workflow_input = {
             "messages": [
@@ -95,8 +98,9 @@ class Nl2SqlAgent(GraphStreaming):
                     "content": user_query,
                 }
             ],
-            "query": user_query,  # 使用正确的字段名
+            "query": user_query,
             "domain_knowledge": domain_knowledge,
+            "enable_clarification": enable_clarification,
         }
 
         workflow_config = {
@@ -118,6 +122,7 @@ class Nl2SqlAgent(GraphStreaming):
         self.logger.debug("[%s] Starting graph event stream", thread_id)
         user_query = workflow_input.get("query") or (workflow_input.get("messages") or [{}])[0].get("content") or ""
         streamed_content_parts: List[str] = []
+        reasoning_steps: List[dict] = []
         try:
             step_index = 0
             chunk_id_base = uuid.uuid4().hex
@@ -134,7 +139,7 @@ class Nl2SqlAgent(GraphStreaming):
                 if mode == "messages":
                     msg, metadata = data
                     current_node = metadata.get("langgraph_node")
-                    if current_node == "planner" or current_node == "answer":
+                    if current_node in ("coordinator", "planner", "answer"):
                         metadata["step_index"] = step_index
                         metadata["chunk_id_base"] = chunk_id_base
                         async for ev in self._process_message_chunk(
@@ -144,18 +149,23 @@ class Nl2SqlAgent(GraphStreaming):
                             yield ev
                         step_index += 1
                 elif mode == "custom":
-                    metadata = {
-                        "chunk_id_base": chunk_id_base,
-                        "step_index": step_index,
-                        "created": int(time.time()),
-                    }
-                    msg = AIMessage(content=data["content"], role=data["role"])
-                    async for ev in self._process_message_chunk(
-                        msg, metadata, thread_id
-                    ):
-                        _collect_streamed_content(ev, streamed_content_parts)
-                        yield ev
-                    step_index += 1
+                    if data.get("type") == "reasoning_step":
+                        reasoning_steps.append(data)
+                        rs_json = json.dumps(data, ensure_ascii=False, default=str)
+                        yield f"event: reasoning_step\ndata: {rs_json}\n\n"
+                    else:
+                        metadata = {
+                            "chunk_id_base": chunk_id_base,
+                            "step_index": step_index,
+                            "created": int(time.time()),
+                        }
+                        msg = AIMessage(content=data["content"], role=data["role"])
+                        async for ev in self._process_message_chunk(
+                            msg, metadata, thread_id
+                        ):
+                            _collect_streamed_content(ev, streamed_content_parts)
+                            yield ev
+                        step_index += 1
                 elif mode == "values":
                     final_state = data
             if final_state:
@@ -184,7 +194,8 @@ class Nl2SqlAgent(GraphStreaming):
                 datasource_id = (workflow_config.get("configurable") or {}).get("datasource_id")
                 self._save_stream_conversation(
                     thread_id, user_query, streamed_content, final_state,
-                    datasource_id=datasource_id, user_id=user_id
+                    datasource_id=datasource_id, user_id=user_id,
+                    reasoning_steps=reasoning_steps,
                 )
             yield "data: [DONE]\n\n"
 
@@ -237,6 +248,7 @@ class Nl2SqlAgent(GraphStreaming):
         error_message: Optional[str] = None,
         datasource_id: Optional[int] = None,
         user_id: Optional[int] = None,
+        reasoning_steps: Optional[List[dict]] = None,
     ) -> None:
         """
         仅用于流式对话：将用户问题与助手回复保存到 chat_session 和 chat_message。
@@ -273,7 +285,10 @@ class Nl2SqlAgent(GraphStreaming):
             else:
                 assistant_content = streamed_content or "(无回复内容)"
                 message_type = "text"
-                message_metadata = {"final_state": self._state_to_serializable(final_state)}
+                message_metadata = {
+                    "final_state": self._state_to_serializable(final_state),
+                    "reasoning_steps": reasoning_steps or [],
+                }
             ChatMessageService.create(
                 ChatMessageCreate(
                     session_id=thread_id,

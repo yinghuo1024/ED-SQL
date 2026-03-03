@@ -230,6 +230,7 @@ import {
   MoreFilled,
   Edit,
   Delete,
+  Histogram,
 } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
@@ -332,6 +333,7 @@ const activeMenu = computed(() => {
   if (path.startsWith('/search')) return 'search'
   if (path.startsWith('/datasource')) return 'datacenter'
   if (path.startsWith('/knowledge')) return 'schema'
+  if (path.startsWith('/observability')) return 'observability'
   if (path.startsWith('/profile')) return ''
   return 'home'
 })
@@ -342,6 +344,7 @@ const menuItems = [
   { index: 'datacenter', label: '数据中心', icon: Connection },
   { index: 'schema', label: '记忆管理', icon: CollectionTag },
   { index: 'search', label: '搜索对话', icon: Search },
+  { index: 'observability', label: '观测中心', icon: Histogram },
 ]
 
 const handleMenuSelect = (index: string) => {
@@ -350,6 +353,7 @@ const handleMenuSelect = (index: string) => {
     search: '/search',
     datacenter: '/datasource',
     schema: '/knowledge/memory',
+    observability: '/observability',
   }
   if (routeMap[index]) router.push(routeMap[index])
 }

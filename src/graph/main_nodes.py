@@ -1,3 +1,4 @@
+import json
 import logging
 import re
 from typing import Dict, Any, List
@@ -17,6 +18,8 @@ from .sub_nodes import (
 )
 from ..tools import (
     explore_column_values,
+    handoff_to_planner,
+    handoff_after_clarification,
     schema_linker_tool,
     sql_generator_tool,
 )
@@ -29,12 +32,20 @@ from ..utils import (
 
 logger = logging.getLogger(__name__)
 
+# Coordinator 可用的工具列表（无行为工具，仅用于路由）
+COORDINATOR_TOOLS = [
+    handoff_to_planner,
+    handoff_after_clarification,
+]
+
 # Planner 可用的工具列表
 PLANNER_TOOLS = [
     schema_linker_tool,
     sql_generator_tool,
     explore_column_values,
 ]
+
+_HANDOFF_TOOL_NAMES = frozenset(t.name for t in COORDINATOR_TOOLS)
 
 def _build_sql_summary(state: Dict[str, Any]) -> str:
     """
@@ -243,6 +254,17 @@ def _get_stream_writer_safe():
         return None
 
 
+def _extract_last_planner_text(state: Dict[str, Any]) -> str:
+    """从 messages 中提取最后一条 planner 的纯文本回复（无 tool_calls 的 AIMessage）。"""
+    messages = state.get("messages", []) or []
+    for msg in reversed(messages):
+        if isinstance(msg, AIMessage) and not (hasattr(msg, "tool_calls") and msg.tool_calls):
+            text = msg.content if isinstance(msg.content, str) else str(msg.content)
+            if text.strip():
+                return text.strip()
+    return ""
+
+
 def _write_stream_content(content: str, role: str = "assistant"):
     """
     写入流内容的辅助函数。
@@ -262,95 +284,84 @@ def _write_stream_content(content: str, role: str = "assistant"):
         except Exception as e:
             logger.warning("write stream failed: %s", e)
 
+
+def _write_reasoning_step(step_type: str, **kwargs):
+    """
+    发送结构化推理步骤事件，供前端 ReasoningPanel 渲染。
+
+    Args:
+        step_type: 步骤类型 (round_start / schema_linking / sql_generation / sql_validation /
+                   sql_execution / planner_decision / final_status)
+        **kwargs: 步骤数据 (round, status, tool_name, input_summary, output_summary 等)
+    """
+    writer = _get_stream_writer_safe()
+    if writer:
+        try:
+            payload: Dict[str, Any] = {"type": "reasoning_step", "step_type": step_type}
+            payload.update(kwargs)
+            writer(payload)
+        except Exception as e:
+            logger.warning("write reasoning step failed: %s", e)
+
 async def coordinator(
     state: NL2SQLState,
     config: RunnableConfig
 ) -> Dict[str, Any]:
     """
-    Coordinator 节点：澄清用户问题，并生成初始 schema 和 sql
+    Coordinator 节点：LLM 路由器，分析用户意图并决定路由。
+
+    三种行为：
+    1. 简单问候/闲聊 → 直接文本回复（不调工具）→ 图结束
+    2. 意图明确 → 调 handoff_to_planner → 转交 planner
+    3. 意图不明确 → 文本澄清提问（不调工具）→ 图结束，等待用户下一条消息
     """
     initial_query = state.get("query", "")
     enable_clarification = state.get("enable_clarification", False)
-
-    state_updates: Dict[str, Any] = {}
-    # 使用副本，避免直接变异 state 中的 list/dict
-    tool_call_history = list(state.get("tool_call_history", []) or [])
-    tool_call_count = dict(state.get("tool_call_count", {}) or {})
     messages = list(state.get("messages", []) or [])
 
-    # 1. 澄清用户问题（始终设置 clarified_query，供 planner/answer 使用）
-    state_updates["clarified_query"] = initial_query
-    if enable_clarification:
-        # 目前不做额外交互式澄清：保留扩展点（如需要可加 clarification 子图）
-        pass
- 
-    # 2. 构建初始 schema（仅在初始构建时使用 domain_knowledge 参与检索）
-    sub_state = dict(state)
-    existing_queries = sub_state.get("retrieve_query", []) or []
-    sub_state["retrieve_query"] = existing_queries + [initial_query]
-    sub_state["use_domain_knowledge_in_retrieval"] = True
+    # 快速路径：未启用澄清时直接转交 planner，不做 LLM 分析
+    if not enable_clarification:
+        _write_stream_content("<think>")
+        _write_stream_content("开始处理查询...\n")
+        return {
+            "clarified_query": initial_query,
+        }
 
-    result = await schema_linker_graph.ainvoke(sub_state, config)
-    
-    schema_candidates = result.get("schema_candidates", [])
-    M_schema_str = result.get("M_schema_str", "")
-    schema_update_message = result.get("schema_update_message", "")
-    # 与当前 state 合并 usage，避免覆盖 planner 等已累计的用量
-    updated_usage = update_usage_in_state(state, result.get("usage", {}))
-    
-    state_updates["schema_candidates"] = schema_candidates
-    state_updates["M_schema_str"] = M_schema_str
-    state_updates["usage"] = updated_usage
-    
-    logger.info(f"调用 schema_linker_tool 构建初始模式信息")
-    _write_stream_content("<think>")
-    _write_stream_content(f"调用 schema_linker_tool 构建初始模式信息, 检索到 {len(schema_candidates)} 个候选模式\n")
-    
-    tool_call_history.append({
-        "tool_name": "schema_linker_tool",
-        "tool_args": {
-            "query": initial_query,
-        },
-        "result": schema_candidates,
-    })
-    tool_call_count["schema_linker_tool"] = tool_call_count.get("schema_linker_tool", 0) + 1
-    state = {**state, **state_updates}
-    
-    # 3. 生成初始 sql, 并得到验证结果、执行结果
-    sub_state = dict(state)
-    result = await sql_generator_graph.ainvoke(sub_state, config)
-    
-    # 提取子图结果；usage 与当前 state（含已更新的 state_updates）合并，避免覆盖前面步骤的用量
-    generated_sql = result.get("generated_sql", [])
-    sql_execution_result = result.get("sql_execution_result", [])
-    sql_validation_result = result.get("sql_validation_result", [])
-    current_state = {**state, **state_updates}
-    updated_usage = update_usage_in_state(current_state, result.get("usage", {}))
+    # LLM 分析路径：coordinator 作为意图分析 + 路由器
+    system_prompt = apply_system_prompt_template("coordinator", state)
 
-    state_updates["generated_sql"] = generated_sql
-    state_updates["sql_execution_result"] = sql_execution_result
-    state_updates["sql_validation_result"] = sql_validation_result
-    sql_summary = _build_sql_summary(state_updates)
-    state_updates["sql_summary"] = sql_summary
-    state_updates["usage"] = updated_usage
-    
-    logger.info(f"调用 sql_generator_tool 生成初始SQL")
-    _write_stream_content(f"调用 sql_generator_tool, 生成初始SQL\n")
-    tool_call_history.append({
-        "tool_name": "sql_generator_tool",
-        "tool_args": {
-            "instruction": "",
-        },
-        "result": generated_sql,
-    })
-    tool_call_count["sql_generator_tool"] = tool_call_count.get("sql_generator_tool", 0) + 1
+    llm = get_llm_by_type("basic")
+    llm_with_tools = llm.bind_tools(COORDINATOR_TOOLS)
 
-    return {
-        "messages": messages,
-        "tool_call_history": tool_call_history,
-        "tool_call_count": tool_call_count,
-        **state_updates,
-    }
+    coordinator_messages = [SystemMessage(content=system_prompt)] + messages
+
+    response, usage = await ainvoke_llm_with_usage(llm_with_tools, coordinator_messages)
+    updated_usage = update_usage_in_state(state, usage)
+
+    state_updates: Dict[str, Any] = {"usage": updated_usage}
+
+    if hasattr(response, "tool_calls") and response.tool_calls:
+        # 调用了 handoff 工具 → 提取意图摘要，创建 ToolMessage，转交 planner
+        tool_call = response.tool_calls[0]
+        intent_summary = tool_call["args"].get("intent_summary", "")
+        state_updates["clarified_query"] = intent_summary or initial_query
+
+        tool_msg = ToolMessage(
+            content="已转交给规划器处理",
+            tool_call_id=tool_call["id"],
+        )
+        state_updates["messages"] = [response, tool_msg]
+
+        logger.info("coordinator handoff: tool=%s intent=%r", tool_call["name"], intent_summary)
+        _write_stream_content("<think>")
+        _write_stream_content(f"意图分析完成，转交规划器处理\n")
+    else:
+        # 未调工具 → 问候/闲聊或澄清提问，图将结束
+        state_updates["messages"] = [response]
+        content = response.content if isinstance(response.content, str) else str(response.content)
+        logger.info("coordinator direct response (greeting/clarification), len=%d", len(content))
+
+    return state_updates
 
 async def planner(
     state: NL2SQLState, 
@@ -449,6 +460,17 @@ async def execute_tools_node(
     tool_call_count = dict(state.get("tool_call_count", {}) or {})
     tool_call_history = list(state.get("tool_call_history", []) or [])
 
+    # 轮次追踪：每次 planner→tools→planner 闭环为一轮（含 schema_linker / sql_generator / explore_column_values）
+    current = state.get("current_round") or 0
+    round_number = current + 1
+    state_updates["current_round"] = round_number
+    _write_reasoning_step(
+        "round_start",
+        round=round_number,
+        status="running",
+        tool_names=[tc["name"] for tc in last_msg.tool_calls],
+    )
+
     for tool_call in last_msg.tool_calls:
         tool_name = tool_call["name"]
         tool_args = tool_call.get("args", {})
@@ -466,14 +488,13 @@ async def execute_tools_node(
                 if "query" in tool_args:
                     existing_queries = sub_state.get("retrieve_query", []) or []
                     sub_state["retrieve_query"] = existing_queries + [tool_args["query"]]
-                sub_state["use_domain_knowledge_in_retrieval"] = False  # planner 调用时不使用 domain_knowledge
+                sub_state["use_domain_knowledge_in_retrieval"] = False
 
                 result = await schema_linker_graph.ainvoke(sub_state, config)
                 
                 schema_candidates = result.get("schema_candidates", [])
                 M_schema_str = result.get("M_schema_str", "")
                 schema_update_message = result.get("schema_update_message", "")
-                # 与当前 state 合并 usage，避免覆盖 planner 等已累计的用量
                 updated_usage = update_usage_in_state(state, result.get("usage", {}))
                 
                 state_updates["schema_candidates"] = schema_candidates
@@ -485,6 +506,26 @@ async def execute_tools_node(
                     "tool_args": tool_args,
                     "result": schema_candidates,
                 })
+
+                unique_tables = list({c.get("table_name") for c in schema_candidates if isinstance(c, dict) and c.get("table_name")})
+                top_cols = [
+                    f"{c.get('table_name')}.{c.get('column_name')}"
+                    for c in schema_candidates[:5]
+                    if isinstance(c, dict)
+                ]
+                _write_reasoning_step(
+                    "schema_linking", round=round_number, status="success",
+                    tool_name="schema_linker_tool",
+                    input_summary={"query": tool_args.get("query", "")},
+                    output_summary={
+                        "candidate_tables": len(unique_tables),
+                        "candidate_columns": len(schema_candidates),
+                        "top_columns": top_cols,
+                    },
+                    raw_input=json.dumps(tool_args, ensure_ascii=False),
+                    raw_output=schema_update_message,
+                )
+
                 _write_stream_content(f"\n调用 schema_linker_tool完成, 结果：{schema_update_message}")
                 tool_messages.append(ToolMessage(
                     content=schema_update_message,
@@ -499,7 +540,6 @@ async def execute_tools_node(
                 
                 result = await sql_generator_graph.ainvoke(sub_state, config)
                 
-                # 提取子图结果；usage 与当前 state（含已更新的 state_updates）合并，避免覆盖前面步骤的用量
                 generated_sql = result.get("generated_sql", [])
                 sql_execution_result = result.get("sql_execution_result", [])
                 sql_validation_result = result.get("sql_validation_result", [])
@@ -510,7 +550,6 @@ async def execute_tools_node(
                 state_updates["sql_execution_result"] = sql_execution_result
                 state_updates["sql_validation_result"] = sql_validation_result
                 state_updates["usage"] = updated_usage
-                # 更新 sql_summary，供下一轮 planner 使用
                 merged_for_summary = {**state, **state_updates}
                 state_updates["sql_summary"] = _build_sql_summary(merged_for_summary)
                 tool_call_history.append({
@@ -518,6 +557,46 @@ async def execute_tools_node(
                     "tool_args": tool_args,
                     "result": generated_sql,
                 })
+
+                # --- 发送结构化推理步骤 ---
+                last_sql = generated_sql[-1] if generated_sql else ""
+                _write_reasoning_step(
+                    "sql_generation", round=round_number,
+                    status="success" if last_sql else "fail",
+                    tool_name="sql_generator_tool",
+                    input_summary={"instruction": tool_args.get("instruction", "")},
+                    output_summary={"sql": last_sql},
+                    raw_input=json.dumps(tool_args, ensure_ascii=False),
+                )
+
+                if sql_validation_result:
+                    vr = sql_validation_result[-1]
+                    _write_reasoning_step(
+                        "sql_validation", round=round_number,
+                        status="success" if vr.is_sql_valid else "fail",
+                        output_summary={
+                            "is_valid": vr.is_sql_valid,
+                            "issues": [str(i) for i in vr.issues] if vr.issues else [],
+                            "suggested_fix": vr.suggested_fix or "",
+                        },
+                    )
+
+                if sql_execution_result:
+                    er = sql_execution_result[-1]
+                    preview_data = None
+                    if er.success and er.data:
+                        preview_data = format_data_preview(er.data, max_rows=3)
+                    _write_reasoning_step(
+                        "sql_execution", round=round_number,
+                        status="success" if er.success else "fail",
+                        output_summary={
+                            "success": er.success,
+                            "rows": len(er.data) if er.data else 0,
+                            "preview": preview_data,
+                            "error": str(er.error) if not er.success and er.error else None,
+                        },
+                    )
+
                 # 构建工具响应消息
                 if sql_execution_result:
                     last_exec = sql_execution_result[-1]
@@ -539,13 +618,22 @@ async def execute_tools_node(
                 ))
                 
             elif tool_name == "explore_column_values":
-                # 直接执行列值探索工具
                 result = explore_column_values.invoke(tool_args, config)
                 tool_call_history.append({
                     "tool_name": "explore_column_values",
                     "tool_args": tool_args,
                     "result": result,
                 })
+
+                _write_reasoning_step(
+                    "schema_linking", round=round_number, status="success",
+                    tool_name="explore_column_values",
+                    input_summary=tool_args,
+                    output_summary={"result": str(result)[:500]},
+                    raw_input=json.dumps(tool_args, ensure_ascii=False),
+                    raw_output=str(result),
+                )
+
                 _write_stream_content(f"\n调用 explore_column_values 完成, 结果: {result}")
 
                 tool_messages.append(ToolMessage(
@@ -567,9 +655,6 @@ async def execute_tools_node(
                 tool_call_id=tool_call_id,
             ))
     
-    total_calls = sum(tool_call_count.values())
-
-    # 合并状态更新，包含工具调用统计与历史
     return {
         "messages": tool_messages,
         "tool_call_count": tool_call_count,
@@ -585,30 +670,44 @@ async def answer(
     Answer 节点：根据当前 sql 执行结果生成回答。
     """
     sql_execution_result = state.get("sql_execution_result", [])
+
+    # 无 SQL 执行结果：可能是问候、planner 判定无需查询等场景
+    round_number = state.get("current_round") or 0
+    tool_call_count = state.get("tool_call_count") or {}
+    total_calls = sum(tool_call_count.values())
+    from .edges import MAX_TOOL_CALLS
+    stop_reason = "max_turns" if total_calls >= MAX_TOOL_CALLS else "planner_stop"
+
     if not sql_execution_result:
         logger.warning("answer: no sql_execution_result")
+        _write_reasoning_step(
+            "final_status", status="fail", stop_reason=stop_reason,
+            total_rounds=round_number, total_tool_calls=total_calls,
+        )
+        _write_stream_content("</think>")
+        planner_content = _extract_last_planner_text(state)
+        if planner_content:
+            return {"messages": [AIMessage(content=planner_content)], "success": False}
         return {"messages": []}
-    
+
     last_result = sql_execution_result[-1]
     if not last_result.success:
         logger.warning("answer: sql_execution_result failed")
-        # 优先复用 planner 的结论，避免仅返回底层 SQL 错误
-        messages = state.get("messages", []) or []
-        planner_content = None
-        if messages:
-            last_msg = messages[-1]
-            if isinstance(last_msg, AIMessage) and isinstance(last_msg.content, str):
-                text = last_msg.content.strip()
-                if text:
-                    planner_content = text
-
+        _write_reasoning_step(
+            "final_status", status="fail", stop_reason=stop_reason,
+            total_rounds=round_number, total_tool_calls=total_calls,
+        )
+        _write_stream_content("</think>")
+        planner_content = _extract_last_planner_text(state)
         if planner_content:
             return {"messages": [AIMessage(content=planner_content)], "success": False}
-
-        # 回退：若没有可用的 planner 结论，则直接把错误作为回答（避免图无输出）
         err = getattr(last_result, "error", None) or "SQL 执行失败"
         return {"messages": [AIMessage(content=f"查询执行失败：{err}")], "success": False}
 
+    _write_reasoning_step(
+        "final_status", status="success", stop_reason=stop_reason,
+        total_rounds=round_number, total_tool_calls=total_calls,
+    )
     _write_stream_content("</think>")
 
     query = state.get("clarified_query") or state.get("query", "")

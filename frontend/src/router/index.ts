@@ -89,6 +89,18 @@ const router = createRouter({
       ],
     },
     {
+      path: '/observability',
+      component: MainLayout,
+      meta: { public: true },
+      children: [
+        {
+          path: '',
+          name: 'Observability',
+          component: () => import('@/views/Observability/index.vue'),
+        },
+      ],
+    },
+    {
       path: '/settings',
       component: MainLayout,
       children: [

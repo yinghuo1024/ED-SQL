@@ -8,7 +8,8 @@ from .main_nodes import (
     answer,
 )
 from .edges import (
-    planner_condition
+    coordinator_route,
+    planner_condition,
 )
 from .state import NL2SQLState
 
@@ -23,7 +24,14 @@ def _build_execution_driven_nl2sql_graph():
     builder.add_node("answer", answer)
 
     builder.add_edge(START, "coordinator")
-    builder.add_edge("coordinator", "planner")
+    builder.add_conditional_edges(
+        "coordinator",
+        coordinator_route,
+        {
+            "planner": "planner",
+            "__end__": END,
+        },
+    )
     builder.add_conditional_edges(
         "planner",
         planner_condition,

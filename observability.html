@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ED-SQL · Observability Dashboard</title>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone@7/babel.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'] },
+        },
+      },
+    };
+  </script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+    .fade-in { animation: fadeIn .4s ease-out; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+  </style>
+</head>
+<body class="bg-gray-100 min-h-screen">
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState } = React;
+
+/* ─── Mock Data ─────────────────────────────────────────── */
+const STATUS = {
+  system: 'Healthy', db: 'Connected', vector: 'Online',
+  lastUpdate: '2026-03-02 14:32:08', totalRequests: 1247, successRate: 94.2,
+};
+
+const KPI = [
+  { label: 'Success Rate',      value: '94.2%',  delta: '+1.3%', up: true,  icon: '✓' },
+  { label: 'Avg Rounds',        value: '2.8',    delta: '−0.4',  up: true,  icon: '↻' },
+  { label: 'P95 Latency',       value: '3.2 s',  delta: '−0.6s', up: true,  icon: '⏱' },
+  { label: 'Tool Calls / Query',value: '6.4',    delta: '+0.2',  up: false, icon: '⚙' },
+  { label: 'MaxTurns Hit Rate', value: '4.7%',   delta: '−1.1%', up: true,  icon: '⚠' },
+  { label: 'Blocked SQL Rate',  value: '1.3%',   delta: '−0.3%', up: true,  icon: '🛡' },
+];
+
+const ROUND_DIST = [
+  { round: 1, count: 48 },  { round: 2, count: 125 },
+  { round: 3, count: 87 },  { round: 4, count: 45 },
+  { round: 5, count: 24 },  { round: 6, count: 14 },
+  { round: 7, count: 8 },   { round: 8, count: 4 },
+  { round: 9, count: 2 },   { round: 10, count: 1 },
+];
+
+const CUM_SUCCESS = [
+  { round: 1, rate: 12.6 }, { round: 2, rate: 45.5 },
+  { round: 3, rate: 68.4 }, { round: 4, rate: 80.3 },
+  { round: 5, rate: 86.6 }, { round: 6, rate: 90.3 },
+  { round: 7, rate: 92.4 }, { round: 8, rate: 93.4 },
+  { round: 9, rate: 93.9 }, { round: 10, rate: 94.2 },
+];
+
+const TOOL_DIST = [
+  { tool: 'execute_sql',        count: 892, color: '#6366f1' },
+  { tool: 'validate_sql',       count: 756, color: '#8b5cf6' },
+  { tool: 'get_column_samples', count: 445, color: '#a78bfa' },
+  { tool: 'get_db_schema',      count: 380, color: '#c4b5fd' },
+  { tool: 'get_similar_queries',count: 312, color: '#ddd6fe' },
+  { tool: 'search_synonyms',    count: 198, color: '#ede9fe' },
+];
+
+const ERROR_TYPES = [
+  { type: 'SQL Syntax Error',     count: 8 },
+  { type: 'Schema Not Found',     count: 5 },
+  { type: 'Execution Timeout',    count: 4 },
+  { type: 'Empty Result Mismatch',count: 3 },
+  { type: 'Permission Denied',    count: 2 },
+];
+
+const SAFETY_BLOCKS = [
+  { reason: 'DROP / DELETE detected',  count: 5 },
+  { reason: 'UPDATE without WHERE',    count: 3 },
+  { reason: 'Sensitive table access',  count: 2 },
+  { reason: 'Cross-database join',     count: 1 },
+  { reason: 'Data export limit',       count: 1 },
+];
+
+const RECENT_RUNS = [
+  { time:'14:32:08', qid:'q-a83f', db:'sales_db',    rounds:2, status:'success', stop:'converged',  latency:1842, rows:15,  error:'-' },
+  { time:'14:31:45', qid:'q-b12e', db:'hr_db',       rounds:3, status:'success', stop:'converged',  latency:2567, rows:8,   error:'-' },
+  { time:'14:31:02', qid:'q-c7d1', db:'finance_db',  rounds:5, status:'success', stop:'converged',  latency:4210, rows:42,  error:'-' },
+  { time:'14:30:18', qid:'q-d94a', db:'sales_db',    rounds:10,status:'failed',  stop:'max_turns',  latency:9823, rows:0,   error:'Timeout' },
+  { time:'14:29:33', qid:'q-e5f6', db:'inventory_db',rounds:1, status:'success', stop:'converged',  latency:986,  rows:3,   error:'-' },
+  { time:'14:28:50', qid:'q-f2b8', db:'sales_db',    rounds:2, status:'blocked', stop:'safety_gate',latency:412,  rows:0,   error:'DROP detected' },
+  { time:'14:28:11', qid:'q-g0c3', db:'hr_db',       rounds:4, status:'success', stop:'converged',  latency:3104, rows:27,  error:'-' },
+  { time:'14:27:29', qid:'q-h8e7', db:'finance_db',  rounds:3, status:'success', stop:'converged',  latency:2890, rows:11,  error:'-' },
+  { time:'14:26:45', qid:'q-i1d9', db:'inventory_db',rounds:6, status:'failed',  stop:'max_turns',  latency:7456, rows:0,   error:'Schema Not Found' },
+  { time:'14:25:58', qid:'q-j4a2', db:'sales_db',    rounds:2, status:'success', stop:'converged',  latency:1654, rows:9,   error:'-' },
+];
+
+/* ─── Reusable Components ───────────────────────────────── */
+
+function Card({ children, className = '' }) {
+  return <div className={`bg-white rounded-2xl shadow-sm border border-gray-100 ${className}`}>{children}</div>;
+}
+
+function SectionTitle({ children }) {
+  return <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-3">{children}</h2>;
+}
+
+function StatusDot({ color }) {
+  const colors = { green: 'bg-emerald-400', blue: 'bg-blue-400', yellow: 'bg-amber-400' };
+  return <span className={`inline-block w-2 h-2 rounded-full ${colors[color] || colors.green} mr-1.5`} />;
+}
+
+/* ─── Status Bar ────────────────────────────────────────── */
+function StatusBar() {
+  return (
+    <Card className="px-6 py-3 flex flex-wrap items-center justify-between gap-y-2 text-sm fade-in">
+      <div className="flex items-center gap-6">
+        <span className="font-semibold text-gray-800 text-base">ED-SQL</span>
+        <span className="flex items-center"><StatusDot color="green" />System <span className="ml-1 text-emerald-600 font-medium">{STATUS.system}</span></span>
+        <span className="flex items-center"><StatusDot color="green" />DB <span className="ml-1 font-medium text-gray-700">{STATUS.db}</span></span>
+        <span className="flex items-center"><StatusDot color="green" />Vector Store <span className="ml-1 font-medium text-gray-700">{STATUS.vector}</span></span>
+      </div>
+      <div className="flex items-center gap-6 text-gray-500">
+        <span>Last Update: <span className="text-gray-700 font-medium">{STATUS.lastUpdate}</span></span>
+        <span>Requests Today: <span className="text-gray-700 font-medium">{STATUS.totalRequests}</span></span>
+        <span>Success Rate: <span className="text-emerald-600 font-semibold">{STATUS.successRate}%</span></span>
+      </div>
+    </Card>
+  );
+}
+
+/* ─── Filter Bar ────────────────────────────────────────── */
+function FilterBar() {
+  return (
+    <div className="flex flex-wrap items-center gap-3 text-sm fade-in">
+      <span className="text-gray-500 font-medium">Filters</span>
+      <select className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-200">
+        <option>Last 24 hours</option><option>Last 7 days</option><option>Last 30 days</option>
+      </select>
+      <select className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-200">
+        <option>All Databases</option><option>sales_db</option><option>hr_db</option><option>finance_db</option><option>inventory_db</option>
+      </select>
+      <select className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-200">
+        <option>All Status</option><option>Success</option><option>Failed</option><option>Blocked</option>
+      </select>
+    </div>
+  );
+}
+
+/* ─── KPI Cards ─────────────────────────────────────────── */
+function KPICard({ label, value, delta, up, icon }) {
+  return (
+    <Card className="p-5 flex flex-col gap-1 fade-in">
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-medium text-gray-400 uppercase tracking-wide">{label}</span>
+        <span className="text-lg opacity-40">{icon}</span>
+      </div>
+      <span className="text-2xl font-bold text-gray-800 mt-1">{value}</span>
+      <span className={`text-xs font-medium ${up ? 'text-emerald-500' : 'text-amber-500'}`}>
+        {delta} vs last period
+      </span>
+    </Card>
+  );
+}
+
+function KPISection() {
+  return (
+    <div className="grid grid-cols-6 gap-4">
+      {KPI.map((k) => <KPICard key={k.label} {...k} />)}
+    </div>
+  );
+}
+
+/* ─── Bar Chart: Convergence Rounds ─────────────────────── */
+function RoundsBarChart() {
+  const max = Math.max(...ROUND_DIST.map(d => d.count));
+  return (
+    <Card className="p-6 fade-in">
+      <h3 className="text-sm font-semibold text-gray-700 mb-1">Convergence Round Distribution</h3>
+      <p className="text-xs text-gray-400 mb-4">Number of queries converged at each round</p>
+      <div className="flex items-end gap-2" style={{ height: 180 }}>
+        {ROUND_DIST.map(d => (
+          <div key={d.round} className="flex-1 flex flex-col items-center gap-1">
+            <span className="text-xs font-medium text-gray-500">{d.count}</span>
+            <div
+              className="w-full rounded-t-md bg-indigo-500 transition-all"
+              style={{ height: `${(d.count / max) * 140}px`, minHeight: 4, opacity: 0.65 + (d.count / max) * 0.35 }}
+            />
+            <span className="text-xs text-gray-400">R{d.round}</span>
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+/* ─── Line Chart: Cumulative Success Rate ───────────────── */
+function CumulativeLineChart() {
+  const W = 400, H = 160, PX = 36, PY = 20;
+  const plotW = W - PX * 2, plotH = H - PY * 2;
+  const points = CUM_SUCCESS.map((d, i) => {
+    const x = PX + (i / (CUM_SUCCESS.length - 1)) * plotW;
+    const y = PY + plotH - (d.rate / 100) * plotH;
+    return { x, y, ...d };
+  });
+  const polyline = points.map(p => `${p.x},${p.y}`).join(' ');
+  const area = `${PX},${PY + plotH} ${polyline} ${points[points.length - 1].x},${PY + plotH}`;
+
+  return (
+    <Card className="p-6 fade-in">
+      <h3 className="text-sm font-semibold text-gray-700 mb-1">Cumulative Success Rate by Round</h3>
+      <p className="text-xs text-gray-400 mb-4">Percentage of queries successfully converged by round N</p>
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ maxHeight: 180 }}>
+        {[0, 25, 50, 75, 100].map(v => {
+          const y = PY + plotH - (v / 100) * plotH;
+          return (
+            <g key={v}>
+              <line x1={PX} x2={W - PX} y1={y} y2={y} stroke="#e5e7eb" strokeWidth="0.5" />
+              <text x={PX - 4} y={y + 3} textAnchor="end" className="fill-gray-400" style={{ fontSize: 9 }}>{v}%</text>
+            </g>
+          );
+        })}
+        <polygon points={area} fill="url(#areaGrad)" opacity="0.3" />
+        <polyline points={polyline} fill="none" stroke="#6366f1" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        {points.map(p => (
+          <circle key={p.round} cx={p.x} cy={p.y} r="3" fill="#6366f1" stroke="#fff" strokeWidth="1.5" />
+        ))}
+        {points.map(p => (
+          <text key={`l${p.round}`} x={p.x} y={PY + plotH + 14} textAnchor="middle" className="fill-gray-400" style={{ fontSize: 9 }}>R{p.round}</text>
+        ))}
+        <defs>
+          <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#6366f1" stopOpacity="0.4" />
+            <stop offset="100%" stopColor="#6366f1" stopOpacity="0.02" />
+          </linearGradient>
+        </defs>
+      </svg>
+    </Card>
+  );
+}
+
+/* ─── Horizontal Bar: Tool Call Distribution ────────────── */
+function ToolDistChart() {
+  const max = TOOL_DIST[0].count;
+  return (
+    <Card className="p-6 fade-in">
+      <h3 className="text-sm font-semibold text-gray-700 mb-1">Tool Call Distribution</h3>
+      <p className="text-xs text-gray-400 mb-4">Total invocations per tool type</p>
+      <div className="flex flex-col gap-2.5">
+        {TOOL_DIST.map(d => (
+          <div key={d.tool} className="flex items-center gap-3">
+            <span className="text-xs text-gray-500 w-36 text-right font-mono truncate">{d.tool}</span>
+            <div className="flex-1 bg-gray-100 rounded-full h-5 overflow-hidden">
+              <div className="h-full rounded-full" style={{ width: `${(d.count / max) * 100}%`, backgroundColor: d.color }} />
+            </div>
+            <span className="text-xs font-semibold text-gray-600 w-10 text-right">{d.count}</span>
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+/* ─── Error Analysis ────────────────────────────────────── */
+function HBarSection({ title, subtitle, data, color }) {
+  const max = Math.max(...data.map(d => d.count));
+  return (
+    <Card className="p-6 fade-in">
+      <h3 className="text-sm font-semibold text-gray-700 mb-1">{title}</h3>
+      <p className="text-xs text-gray-400 mb-4">{subtitle}</p>
+      <div className="flex flex-col gap-2.5">
+        {data.map((d, i) => (
+          <div key={i} className="flex items-center gap-3">
+            <span className="text-xs text-gray-500 w-44 text-right truncate">{d.type || d.reason}</span>
+            <div className="flex-1 bg-gray-100 rounded-full h-4 overflow-hidden">
+              <div className={`h-full rounded-full ${color}`} style={{ width: `${(d.count / max) * 100}%` }} />
+            </div>
+            <span className="text-xs font-semibold text-gray-600 w-6 text-right">{d.count}</span>
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+/* ─── Recent Runs Table ─────────────────────────────────── */
+function RecentRuns() {
+  const statusStyle = (s) => {
+    if (s === 'success') return 'bg-emerald-50 text-emerald-700';
+    if (s === 'failed')  return 'bg-rose-50 text-rose-700';
+    return 'bg-amber-50 text-amber-700';
+  };
+  return (
+    <Card className="p-6 fade-in overflow-x-auto">
+      <h3 className="text-sm font-semibold text-gray-700 mb-1">Recent Runs</h3>
+      <p className="text-xs text-gray-400 mb-4">Last 10 query execution records</p>
+      <table className="w-full text-xs">
+        <thead>
+          <tr className="text-left text-gray-400 uppercase border-b border-gray-100">
+            {['Time','Query ID','Database','Rounds','Status','Stop Reason','Latency (ms)','Rows','Error Type'].map(h => (
+              <th key={h} className="pb-2 pr-4 font-semibold">{h}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {RECENT_RUNS.map((r, i) => (
+            <tr key={i} className="border-b border-gray-50 hover:bg-gray-50/60">
+              <td className="py-2.5 pr-4 text-gray-500 font-mono">{r.time}</td>
+              <td className="pr-4 font-mono text-indigo-600">{r.qid}</td>
+              <td className="pr-4 text-gray-700">{r.db}</td>
+              <td className="pr-4 text-gray-700 text-center">{r.rounds}</td>
+              <td className="pr-4"><span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${statusStyle(r.status)}`}>{r.status}</span></td>
+              <td className="pr-4 text-gray-500">{r.stop}</td>
+              <td className="pr-4 text-gray-700 font-mono text-right">{r.latency.toLocaleString()}</td>
+              <td className="pr-4 text-gray-700 text-center">{r.rows}</td>
+              <td className="pr-4 text-gray-400">{r.error}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Card>
+  );
+}
+
+/* ─── Dashboard Layout ──────────────────────────────────── */
+function Dashboard() {
+  return (
+    <div className="max-w-[1440px] mx-auto px-6 py-6 flex flex-col gap-5">
+      {/* Header */}
+      <div className="flex items-end justify-between">
+        <div>
+          <h1 className="text-xl font-bold text-gray-800">Observability Dashboard</h1>
+          <p className="text-sm text-gray-400 mt-0.5">ED-SQL System Runtime Analytics</p>
+        </div>
+        <FilterBar />
+      </div>
+
+      {/* Status Bar */}
+      <StatusBar />
+
+      {/* KPI Cards */}
+      <KPISection />
+
+      {/* Charts Row 1: Rounds (8 cols) + Tool Dist (4 cols) */}
+      <div className="grid grid-cols-12 gap-4">
+        <div className="col-span-8">
+          <RoundsBarChart />
+        </div>
+        <div className="col-span-4">
+          <ToolDistChart />
+        </div>
+      </div>
+
+      {/* Charts Row 2: Cumulative Line */}
+      <CumulativeLineChart />
+
+      {/* Error Analysis */}
+      <SectionTitle>Error Analysis</SectionTitle>
+      <div className="grid grid-cols-2 gap-4">
+        <HBarSection
+          title="Top Error Types"
+          subtitle="Frequency of error categories in failed queries"
+          data={ERROR_TYPES}
+          color="bg-rose-400"
+        />
+        <HBarSection
+          title="Safety Block Reasons"
+          subtitle="SQL statements blocked by safety gate"
+          data={SAFETY_BLOCKS}
+          color="bg-amber-400"
+        />
+      </div>
+
+      {/* Recent Runs */}
+      <SectionTitle>Query Execution Log</SectionTitle>
+      <RecentRuns />
+
+      {/* Footer */}
+      <p className="text-center text-xs text-gray-300 py-4">ED-SQL Observability · Mock Data · Generated 2026-03-02</p>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<Dashboard />);
+</script>
+</body>
+</html>

@@ -84,32 +84,13 @@
                   class="message-bubble text-[15px] leading-relaxed"
                   :class="message.role === 'user' ? 'bubble-user' : 'bubble-assistant'"
                 >
-                  <!-- 思考内容 -->
-                  <div
-                    v-if="message.role === 'assistant' && getThinkContent(message)"
-                    class="think-block mb-4"
-                  >
-                    <button
-                      type="button"
-                      class="think-header"
-                      @click="toggleThink(message.id)"
-                    >
-                      <span class="flex items-center gap-2">
-                        <el-icon class="transition-transform duration-200" :class="{ 'rotate-90': thinkExpanded[message.id] }">
-                          <ArrowRight />
-                        </el-icon>
-                        <span>思考过程</span>
-                      </span>
-                    </button>
-                    <transition name="think-expand">
-                      <div v-show="thinkExpanded[message.id]" class="think-body">
-                        <div
-                          class="think-content"
-                          v-html="renderThinkContent(getThinkContent(message))"
-                        ></div>
-                      </div>
-                    </transition>
-                  </div>
+                  <!-- 推理过程面板 -->
+                  <ReasoningPanel
+                    v-if="message.role === 'assistant' && (getReasoningSteps(message).length > 0 || getThinkContent(message))"
+                    :steps="getReasoningSteps(message)"
+                    :think-content="getThinkContent(message)"
+                    :is-completed="!!message.isCompleted"
+                  />
                   <div
                     v-if="getDisplayContent(message)"
                     class="message-text markdown-content"
@@ -183,6 +164,7 @@ import { ref, nextTick, onMounted, watch, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useChatStore } from '@/stores/chat'
 import { sendChatMessageStream, listChatMessages, getChatSession } from '@/api/chat'
+import type { ReasoningStepEvent } from '@/api/chat'
 import { getDataSources } from '@/api/datasource'
 import { marked } from 'marked'
 import {
@@ -194,6 +176,7 @@ import {
   ArrowDown,
 } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
+import ReasoningPanel from '@/components/ReasoningPanel.vue'
 
 function extractSqlFromContent(content: string, sqlFromMessage?: string): { sql: string | null; text: string } {
   if (!content) return { sql: sqlFromMessage || null, text: content }
@@ -281,20 +264,8 @@ const getThinkContent = (message: any): string => {
   return think
 }
 
-const thinkExpanded = ref<Record<string, boolean>>({})
-function toggleThink(messageId: string) {
-  thinkExpanded.value[messageId] = !thinkExpanded.value[messageId]
-  thinkExpanded.value = { ...thinkExpanded.value }
-}
-
-const renderThinkContent = (content: string): string => {
-  if (!content) return ''
-  const escaped = content
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-  return escaped.replace(/\n/g, '<br>')
+const getReasoningSteps = (message: any): ReasoningStepEvent[] => {
+  return message.reasoningSteps || []
 }
 
 const renderMarkdown = (content: string): string => {
@@ -395,8 +366,8 @@ const handleSendMessage = async () => {
         const lastMessage = chatStore.messages[chatStore.messages.length - 1]
         if (lastMessage) {
           if (chunk.startsWith('{') && chunk.includes('"error"')) {
-          try {
-            const parsed = JSON.parse(chunk)
+            try {
+              const parsed = JSON.parse(chunk)
               if (parsed.error) {
                 lastMessage.content = `错误: ${parsed.error}`
                 scrollToBottom()
@@ -405,8 +376,7 @@ const handleSendMessage = async () => {
             } catch {
             }
           }
-          
-            lastMessage.content = (lastMessage.content || '') + chunk
+          lastMessage.content = (lastMessage.content || '') + chunk
           scrollToBottom()
         }
       },
@@ -431,7 +401,17 @@ const handleSendMessage = async () => {
         }
         
         scrollToBottom()
-      }
+      },
+      (step: ReasoningStepEvent) => {
+        const lastMessage = chatStore.messages[chatStore.messages.length - 1]
+        if (lastMessage) {
+          if (!lastMessage.reasoningSteps) {
+            lastMessage.reasoningSteps = []
+          }
+          lastMessage.reasoningSteps.push(step)
+          scrollToBottom()
+        }
+      },
     )
   } catch (error: any) {
     console.error('Send message error:', error)
@@ -545,6 +525,7 @@ async function loadHistoryForSession(sessionId: string) {
         role: m.role,
         content: m.content || '',
         create_time: m.create_time,
+        message_metadata: m.message_metadata,
       }))
     )
   } catch (e) {
@@ -738,15 +719,7 @@ onMounted(async () => {
   }
 }
 
-/* 思考块展开动画 */
-.think-expand-enter-active,
-.think-expand-leave-active {
-  transition: opacity 0.2s ease;
-}
-.think-expand-enter-from,
-.think-expand-leave-to {
-  opacity: 0;
-}
+/* (reserved) */
 
 /* ========================================
    头像
@@ -785,54 +758,7 @@ onMounted(async () => {
   max-width: 100%;
 }
 
-/* ========================================
-   思考块
-   ======================================== */
-.think-block {
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--border-light);
-  overflow: hidden;
-  background: var(--bg-secondary);
-}
-
-.think-header {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 12px 14px;
-  text-align: left;
-  font-size: 13px;
-  color: var(--text-secondary);
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  transition: all 0.2s;
-  
-  &:hover {
-    background: var(--bg-hover);
-    color: var(--brand);
-  }
-}
-
-.think-block .rotate-90 {
-  transform: rotate(90deg);
-}
-
-.think-body {
-  padding: 0 14px 14px;
-}
-
-.think-content {
-  font-size: 13px;
-  line-height: 1.7;
-  max-height: 300px;
-  overflow-y: auto;
-  color: var(--text-muted);
-  white-space: pre-wrap;
-  word-break: break-word;
-}
+/* (think-block styles removed - replaced by ReasoningPanel) */
 
 .message-meta {
   min-height: 20px;

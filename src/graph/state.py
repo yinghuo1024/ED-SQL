@@ -66,6 +66,13 @@ class ValueVerificationResult(BaseModel):
     sample_values: List[str] = Field(default_factory=list, description="该列的样本值（用于参考）")
 
 
+class ClarificationResult(BaseModel):
+    """查询澄清分析结果"""
+    action: str = Field(description="proceed: 查询足够明确，可以进行SQL生成; clarify: 查询需要澄清")
+    clarified_query: str = Field(default="", description="改写后的查询（action=proceed 时使用）")
+    clarification_message: str = Field(default="", description="需要向用户提出的澄清问题（action=clarify 时使用）")
+
+
 class NL2SQLResult(BaseModel):
     """
         nl2sql结果
@@ -85,7 +92,7 @@ class NL2SQLState(MessagesState):
     """
     # 用户问题
     query: str  
-    enable_clarification: bool = Field(default=False, description="是否启用澄清")
+    enable_clarification: bool = Field(default=True, description="是否启用澄清")
     clarified_query: str  # 澄清后的用户问题
 
     # 领域知识
@@ -118,6 +125,9 @@ class NL2SQLState(MessagesState):
     # 工具调用统计
     tool_call_history: Optional[List[Dict[str, Any]]] # 工具调用历史
     tool_call_count: Dict[str, int] = Field(default_factory=dict, description="工具调用次数")
+
+    # 轮次追踪
+    current_round: int = Field(default=0, description="当前执行轮次")
 
     usage: Usage = Field(default_factory=Usage)
 

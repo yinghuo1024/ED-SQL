@@ -198,6 +198,30 @@ export async function deleteChatSession(sessionId: string): Promise<void> {
   }
 }
 
+/** 推理步骤事件：后端通过 SSE event: reasoning_step 发送 */
+export interface ReasoningStepEvent {
+  type: 'reasoning_step'
+  step_type:
+    | 'round_start'
+    | 'schema_linking'
+    | 'sql_generation'
+    | 'sql_validation'
+    | 'sql_execution'
+    | 'planner_decision'
+    | 'final_status'
+  round?: number
+  status: 'pending' | 'running' | 'success' | 'fail'
+  tool_name?: string
+  tool_names?: string[]
+  input_summary?: Record<string, unknown>
+  output_summary?: Record<string, unknown>
+  raw_input?: string
+  raw_output?: string
+  stop_reason?: string
+  total_rounds?: number
+  total_tool_calls?: number
+}
+
 export interface ChatRequest {
   query: string
   database_name: string
@@ -353,7 +377,8 @@ export function sendNl2SqlChatMessageStream(
   req: ChatRequest,
   onMessage: (chunk: string) => void,
   onError?: (error: Error) => void,
-  onComplete?: () => void
+  onComplete?: () => void,
+  onReasoningStep?: (step: ReasoningStepEvent) => void,
 ): () => void {
   const abortController = new AbortController()
 
@@ -393,24 +418,20 @@ export function sendNl2SqlChatMessageStream(
       while (true) {
         const { done, value } = await reader.read()
         if (done) {
-          // 处理剩余的缓冲区内容
           if (buffer.trim()) {
-            processEventBuffer(buffer, onMessage)
+            processEventBuffer(buffer, onMessage, onReasoningStep)
           }
           onComplete?.()
           break
         }
 
         buffer += decoder.decode(value, { stream: true })
-        // 按双换行符分割事件（SSE 格式：data: {json}\n\n）
         const events = buffer.split('\n\n')
-        // 保留最后一个不完整的事件
         buffer = events.pop() || ''
 
-        // 处理完整的事件
         for (const event of events) {
           if (!event.trim()) continue
-          processEventBuffer(event, onMessage)
+          processEventBuffer(event, onMessage, onReasoningStep)
         }
       }
     })
@@ -420,7 +441,6 @@ export function sendNl2SqlChatMessageStream(
       }
     })
 
-  // 返回取消函数
   return () => {
     abortController.abort()
   }
@@ -429,7 +449,7 @@ export function sendNl2SqlChatMessageStream(
 /** 工具名到中文（与后端一致，用于 thinking 中工具调用转文本） */
 const TOOL_LABELS: Record<string, string> = {
   schema_linker_tool: '模式链接',
-  sql_generator_tool: 'SQL 生成与执行',
+  sql_generator_tool: 'SQL 生成',
   explore_column_values: '列值探索',
 }
 
@@ -459,7 +479,11 @@ function formatToolCallToText(parsed: StreamEventData): string {
  * - thinking: data 含 inner_event（message_chunk|tool_calls|tool_call_chunks|tool_call_result）及 content 等
  * - message_chunk: 最终答案内容，data 含 content
  */
-function processEventBuffer(eventBuffer: string, onMessage: (chunk: string) => void) {
+function processEventBuffer(
+  eventBuffer: string,
+  onMessage: (chunk: string) => void,
+  onReasoningStep?: (step: ReasoningStepEvent) => void,
+) {
   const lines = eventBuffer.split('\n')
   let eventType = ''
   let eventData = ''
@@ -473,6 +497,11 @@ function processEventBuffer(eventBuffer: string, onMessage: (chunk: string) => v
 
   try {
     const parsed: StreamEventData = JSON.parse(eventData)
+
+    if (eventType === 'reasoning_step') {
+      onReasoningStep?.(parsed as unknown as ReasoningStepEvent)
+      return
+    }
 
     if (parsed.error) {
       onMessage(JSON.stringify({ error: parsed.error }))
@@ -543,9 +572,9 @@ export function sendChatMessageStream(
   req: ChatRequest,
   onMessage: (chunk: string) => void,
   onError?: (error: Error) => void,
-  onComplete?: () => void
+  onComplete?: () => void,
+  onReasoningStep?: (step: ReasoningStepEvent) => void,
 ): () => void {
-  // 后端未实现 /api/data_agent/chat/stream，统一走 nl2sql 流式接口（需 req.datasource_id）
-  return sendNl2SqlChatMessageStream(req, onMessage, onError, onComplete)
+  return sendNl2SqlChatMessageStream(req, onMessage, onError, onComplete, onReasoningStep)
 }
 
