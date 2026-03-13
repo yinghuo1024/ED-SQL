@@ -167,6 +167,7 @@ import { sendChatMessageStream, listChatMessages, getChatSession } from '@/api/c
 import type { ReasoningStepEvent } from '@/api/chat'
 import { getDataSources } from '@/api/datasource'
 import { marked } from 'marked'
+import DOMPurify from 'dompurify'
 import {
   UserFilled,
   Service,
@@ -270,17 +271,22 @@ const getReasoningSteps = (message: any): ReasoningStepEvent[] => {
 
 const renderMarkdown = (content: string): string => {
   if (!content) return ''
-  
+
   try {
     marked.setOptions({
       breaks: true,
       gfm: true,
     })
-    
-    return marked.parse(content)
+
+    const rawHtml = marked.parse(content) as string
+    return DOMPurify.sanitize(rawHtml, {
+      ALLOWED_TAGS: ['p', 'br', 'strong', 'em', 'u', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'blockquote', 'code', 'pre', 'a', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'hr'],
+      ALLOWED_ATTR: ['href', 'target', 'rel', 'class'],
+      ALLOW_DATA_ATTR: false,
+    })
   } catch (error) {
     console.error('Markdown rendering error:', error)
-    return content.replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    return DOMPurify.sanitize(content.replace(/</g, '&lt;').replace(/>/g, '&gt;'))
   }
 }
 
@@ -394,12 +400,18 @@ const handleSendMessage = async () => {
       () => {
         chatStore.setLoading(false)
         cancelStream = null
-        
+
         const lastMessage = chatStore.messages[chatStore.messages.length - 1]
         if (lastMessage && lastMessage.content) {
           lastMessage.isCompleted = true
         }
-        
+
+        // 如果是新对话的第一条消息，刷新对话历史列表
+        const isNewConversation = !route.query.session_id && chatStore.messages.length === 2
+        if (isNewConversation) {
+          chatStore.refreshConversationList()
+        }
+
         scrollToBottom()
       },
       (step: ReasoningStepEvent) => {
@@ -567,7 +579,8 @@ onMounted(async () => {
         }))
       )
     }
-  } catch {
+  } catch (error) {
+    console.error('加载数据源列表失败:', error)
   }
   const q = route.query.q
   if (q && typeof q === 'string' && q.trim()) {

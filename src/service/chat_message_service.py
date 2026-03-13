@@ -132,12 +132,12 @@ class ChatMessageService:
             ordered_ids = [r for r in id_rows]
             if not ordered_ids:
                 return []
-            # 阶段2：按 id 列表取完整消息和会话，排序仅针对本页少量行
+            # 阶段2：按 id 列表取完整消息和会话，不再在 SQL 中 ORDER BY，
+            # 避免 sort buffer 溢出；顺序由 ordered_ids 在 Python 中保证
             statement = (
                 select(ChatMessage, ChatSession)
                 .join(ChatSession, ChatMessage.session_id == ChatSession.id)
                 .where(ChatMessage.id.in_(ordered_ids))
-                .order_by(ChatMessage.create_time.desc())
             )
             rows = list(session.exec(statement).all())
             # 保持与阶段1相同的顺序（按 create_time 降序）

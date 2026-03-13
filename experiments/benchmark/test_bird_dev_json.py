@@ -114,7 +114,7 @@ def nl2sql_chat(
     if thread_id:
         payload["thread_id"] = thread_id
     r = requests.post(
-        f"{base_url.rstrip('/')}/api/car/hybrid",
+        f"{base_url.rstrip('/')}/api/nl2sql/chat",
         json=payload,
         headers={"Authorization": f"Bearer {token}"},
         timeout=2400,
@@ -218,6 +218,6 @@ if __name__ == "__main__":
 
     results = run_and_save_to_db(
         BASE_URL, token, datasources,
-        qmin=89, qmax=194,
+        qmin=1, qmax=200,
     )
     print(f"已处理 {len(results)} 条，结果已存入 bird_benchmark_results")

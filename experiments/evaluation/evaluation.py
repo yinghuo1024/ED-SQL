@@ -45,7 +45,7 @@ def load_predictions_from_mysql(mysql_config: dict, db_root_path: str):
     conn = pymysql.connect(**mysql_config)
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT question_id, db_id, data FROM bird_benchmark_results_all_schema")
+            cur.execute("SELECT question_id, db_id, data FROM bird_benchmark_results_coding_plan")
             for row in cur.fetchall():
                 question_id, db_id, data_raw = row
                 if question_id is None or not db_id:
@@ -268,9 +268,9 @@ if __name__ == '__main__':
     parser.add_argument('--mysql_database', type=str, default=None)
     parser.add_argument('--output_comparison', type=str, default=None,
                         help='保存预测与标准答案 SQL 执行结果对比的 JSON 文件路径')
-    parser.add_argument('--question_id_start', type=int, default=89,
+    parser.add_argument('--question_id_start', type=int, default=0,
                         help='仅评估 question_id >= 该值的样本（含），不传则无下限')
-    parser.add_argument('--question_id_end', type=int, default=194,
+    parser.add_argument('--question_id_end', type=int, default=1534,
                         help='仅评估 question_id <= 该值的样本（含），不传则无上限')
     args = parser.parse_args()
 

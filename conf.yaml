@@ -1,19 +1,19 @@
 BASIC_MODEL:
-  base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
-  model: qwen3-max
+  base_url: https://coding.dashscope.aliyuncs.com/v1
+  model: qwen3-max-2026-01-23
   api_key: $BASIC_MODEL__api_key
   max_retries: 3 # Maximum number of retries for LLM calls
   stream_usage: true
 
 REASONING_MODEL:
-  base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
-  model: qwen3-30b-a3b-thinking-2507
+  base_url: https://coding.dashscope.aliyuncs.com/v1
+  model: qwen3.5-plus
   api_key: $REASONING_MODEL__api_key
   max_retries: 3 # Maximum number of retries for LLM calls
   stream_usage: true
 
 CODE_MODEL:
-  base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
+  base_url: https://coding.dashscope.aliyuncs.com/v1
   model: qwen3-coder-plus
   api_key: $CODE_MODEL__api_key
   max_retries: 3 # Maximum number of retries for LLM calls

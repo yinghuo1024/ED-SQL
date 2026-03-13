@@ -128,7 +128,7 @@ const router = createRouter({
 // 路由守卫：未登录跳转登录页
 router.beforeEach((to, _from, next) => {
   const auth = useAuthStore()
-  auth.restore()
+  // auth.restore() 已在 main.ts 中初始化时调用，无需每次路由都调用
   if (to.meta.public) {
     next()
     return

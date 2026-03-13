@@ -4,6 +4,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { ReasoningStepEvent } from '@/api/chat'
+import { listChatSessions } from '@/api/chat'
 
 export interface ChatMessage {
   id: string
@@ -45,6 +46,10 @@ export const useChatStore = defineStore('chat', () => {
     { name: 'financial_asset_management', label: '金融资产管理' },
     { name: 'Healthcare_Analytics_Competition', label: '医疗健康分析竞赛' },
   ])
+
+  // 对话历史列表
+  const conversationList = ref<Array<{ id: string; title: string }>>([])
+  const conversationListLoading = ref(false)
   
   // 当前数据库的显示名称
   const currentDatabaseLabel = computed(() => {
@@ -159,7 +164,34 @@ export const useChatStore = defineStore('chat', () => {
   function setAgentSubMode(subMode: AgentSubMode) {
     agentSubMode.value = subMode
   }
-  
+
+  /**
+   * 获取对话历史列表
+   */
+  async function fetchConversationList() {
+    conversationListLoading.value = true
+    try {
+      const res = await listChatSessions(100, 0)
+      conversationList.value = (res.items || []).map((s) => ({
+        id: s.id,
+        title: s.title || '新对话'
+      }))
+    } catch {
+      conversationList.value = []
+    } finally {
+      conversationListLoading.value = false
+    }
+  }
+
+  /**
+   * 刷新对话历史列表（延迟执行，确保后端已创建会话）
+   */
+  function refreshConversationList() {
+    setTimeout(() => {
+      fetchConversationList()
+    }, 500)
+  }
+
   return {
     currentDatabase,
     currentDatasourceId,
@@ -170,6 +202,8 @@ export const useChatStore = defineStore('chat', () => {
     availableDatabases,
     chatMode,
     agentSubMode,
+    conversationList,
+    conversationListLoading,
     setDatabase,
     setDatasourceOnly,
     setAvailableDatabases,
@@ -182,6 +216,8 @@ export const useChatStore = defineStore('chat', () => {
     setLoading,
     setChatMode,
     setAgentSubMode,
+    fetchConversationList,
+    refreshConversationList,
   }
 })
 

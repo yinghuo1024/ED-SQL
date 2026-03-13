@@ -33,4 +33,5 @@ dependencies = [
     "pyjwt>=2.10.0",
     "func-timeout>=4.3.5",
     "sqlglot>=28.10.1",
+    "matplotlib>=3.8.0",
 ]

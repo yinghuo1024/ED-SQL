@@ -1,0 +1,14 @@
+{
+  "total_records": 106,
+  "rounds": {
+    "valid": 106,
+    "distribution": {
+      "1": 106
+    }
+  },
+  "success_count": 106,
+  "success_rate": "100.0%",
+  "tool_call_count": null,
+  "tool_call_total": 0,
+  "stop_reasons": null
+}

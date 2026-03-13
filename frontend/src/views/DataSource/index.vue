@@ -1536,6 +1536,7 @@ onMounted(() => {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
   gap: 16px;
+  align-items: start; /* 卡片按内容高度显示，避免底部留白 */
 }
 
 .panel-header {
@@ -1555,25 +1556,52 @@ onMounted(() => {
    ======================================== */
 .data-source-card {
   padding: 18px;
-  margin-bottom: 8px;
-  border: 1px solid var(--border-light);
+  border: 1.5px solid var(--border-medium);
   border-radius: var(--radius-xl);
   cursor: pointer;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: all var(--transition-base);
   background: var(--bg-card);
   box-shadow: var(--shadow-sm);
-  
+  position: relative;
+  overflow: hidden;
+
+  /* 添加微妙的内阴影增强边框效果 */
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1.5px;
+    background: linear-gradient(135deg, var(--border-medium), var(--border-light));
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    pointer-events: none;
+    opacity: 0.6;
+  }
+
   &:hover {
     border-color: var(--brand);
-    box-shadow: var(--shadow-lg);
-    transform: translateY(-2px);
+    box-shadow: var(--shadow-md), 0 0 0 1px var(--brand-light);
+    transform: translateY(-3px);
+
+    &::before {
+      background: linear-gradient(135deg, var(--brand), var(--accent-purple));
+      opacity: 1;
+    }
   }
-  
+
   &.active {
     border-color: var(--brand);
-    background: var(--brand-light);
+    background: var(--brand-lighter);
+    box-shadow: var(--shadow-md), 0 0 0 1px var(--brand-light);
+
+    &::before {
+      background: linear-gradient(135deg, var(--brand), var(--accent-purple));
+      opacity: 1;
+    }
   }
-  
+
   .font-semibold {
     color: var(--text-title);
   }

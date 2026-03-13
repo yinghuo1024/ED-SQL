@@ -42,7 +42,7 @@ def get_pending_question_ids(config: dict, all_question_ids: list[int]) -> set[i
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT question_id FROM bird_benchmark_results_hybrid_30 WHERE success = 1"
+                "SELECT question_id FROM bird_benchmark_results_coding_plan WHERE success = 1"
             )
             completed = {row[0] for row in cur.fetchall()}
         return set(all_question_ids) - completed
@@ -62,7 +62,7 @@ def upsert_result(conn, item: dict) -> None:
     data_json = json.dumps(data_obj, ensure_ascii=False) if data_obj is not None else None
 
     sql = """
-        INSERT INTO bird_benchmark_results_hybrid_30
+        INSERT INTO bird_benchmark_results_coding_plan
             (question_id, db_id, question, success, data)
         VALUES (%s, %s, %s, %s, %s)
         ON DUPLICATE KEY UPDATE
@@ -104,7 +104,7 @@ def import_results(json_path: Path, config: dict | None = None) -> int:
     conn = pymysql.connect(**cfg)
     try:
         sql = """
-            INSERT INTO bird_benchmark_results_hybrid_30
+            INSERT INTO bird_benchmark_results_coding_plan
                 (question_id, db_id, question, success, data)
             VALUES (%s, %s, %s, %s, %s)
             ON DUPLICATE KEY UPDATE

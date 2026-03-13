@@ -79,15 +79,15 @@
         <!-- 你的对话：仅登录后展示 -->
         <div v-if="authStore.isLoggedIn && !sidebarCollapsed" class="sidebar-conversations">
           <label class="conversations-label">你的对话</label>
-          <div v-if="conversationListLoading" class="conversations-loading">
+          <div v-if="chatStore.conversationListLoading" class="conversations-loading">
             <el-icon class="is-loading"><Loading /></el-icon>
             <span>加载中…</span>
           </div>
           <template v-else>
-            <div v-if="conversationList.length === 0" class="conversations-empty">暂无对话</div>
+            <div v-if="chatStore.conversationList.length === 0" class="conversations-empty">暂无对话</div>
             <ul v-else class="conversations-list">
               <li
-                v-for="item in conversationList"
+                v-for="item in chatStore.conversationList"
                 :key="item.id"
                 class="conversation-item"
                 :class="{ 'conversation-item--active': currentConversationId === item.id }"
@@ -234,35 +234,22 @@ import {
 } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
-import { listChatSessions, updateChatSession, deleteChatSession } from '@/api/chat'
+import { useChatStore } from '@/stores/chat'
+import { updateChatSession, deleteChatSession } from '@/api/chat'
 
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
+const chatStore = useChatStore()
 const sidebarCollapsed = ref(false)
 const headerHover = ref(false)
 
 const currentConversationId = ref<string>('')
-const conversationList = ref<Array<{ id: string; title: string }>>([])
-const conversationListLoading = ref(false)
 
 const renameDialogVisible = ref(false)
 const renameSessionId = ref('')
 const renameTitle = ref('')
 const renameSubmitting = ref(false)
-
-/** 拉取对话历史列表 */
-async function fetchConversationList() {
-  conversationListLoading.value = true
-  try {
-    const res = await listChatSessions(100, 0)
-    conversationList.value = (res.items || []).map((s) => ({ id: s.id, title: s.title || '新对话' }))
-  } catch {
-    conversationList.value = []
-  } finally {
-    conversationListLoading.value = false
-  }
-}
 
 /** 从路由同步当前选中的会话 ID（用于侧边栏高亮） */
 watch(
@@ -302,7 +289,7 @@ function handleConversationCommand(command: string, item: { id: string; title: s
           currentConversationId.value = ''
           router.push({ path: '/chat' })
         }
-        await fetchConversationList()
+        await chatStore.fetchConversationList()
       })
       .catch(() => {})
   }
@@ -315,8 +302,8 @@ async function submitRename() {
   renameSubmitting.value = true
   try {
     await updateChatSession(id, { title })
-    const idx = conversationList.value.findIndex((s) => s.id === id)
-    if (idx !== -1) conversationList.value[idx].title = title
+    const idx = chatStore.conversationList.findIndex((s) => s.id === id)
+    if (idx !== -1) chatStore.conversationList[idx].title = title
     renameDialogVisible.value = false
     ElMessage.success('已修改')
   } catch (e: any) {
@@ -374,7 +361,7 @@ const handleUserCommand = (command: string) => {
 }
 
 onMounted(() => {
-  if (authStore.isLoggedIn) fetchConversationList()
+  if (authStore.isLoggedIn) chatStore.fetchConversationList()
 })
 </script>
 
@@ -763,6 +750,18 @@ onMounted(() => {
   
   &::-webkit-scrollbar-thumb:hover {
     background: var(--text-muted);
+  }
+}
+</style>
+
+<style lang="scss">
+/* 用户下拉菜单与侧边栏同宽（popper 渲染在 body，需全局样式） */
+.user-dropdown-popper {
+  width: 260px !important;
+  min-width: 260px !important;
+
+  .user-dropdown-menu {
+    width: 100%;
   }
 }
 </style>
